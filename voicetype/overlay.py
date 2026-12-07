@@ -1,0 +1,786 @@
+"""The VoiceType bar: a small always-on-top pill that never takes keyboard focus,
+so whatever you say lands in the document, chat or form you were already in."""
+
+import getpass
+import math
+import sys
+import threading
+from collections import deque
+
+from PySide6 import QtCore, QtGui, QtNetwork, QtWidgets
+
+from . import config
+
+COLORS = {
+    "loading": "#8A8A96",
+    "idle": "#3DDC97",
+    "listening": "#FF4D5E",
+    "working": "#F5B942",
+    "error": "#FF7A45",
+}
+TEXT = QtGui.QColor("#EDEDF2")
+MUTED = QtGui.QColor("#9A9AA8")
+PRIMARY = "#6E8BFF"
+
+LANGUAGES = [
+    ("English", "en"), ("Detect automatically", "auto"), ("Arabic", "ar"), ("Chinese", "zh"),
+    ("Dutch", "nl"), ("French", "fr"), ("German", "de"), ("Hindi", "hi"), ("Indonesian", "id"),
+    ("Italian", "it"), ("Japanese", "ja"), ("Korean", "ko"), ("Polish", "pl"), ("Portuguese", "pt"),
+    ("Russian", "ru"), ("Spanish", "es"), ("Swahili", "sw"), ("Turkish", "tr"), ("Ukrainian", "uk"),
+]
+ACCURACY = [
+    ("Fast · 75 MB · fine for quick messages", "tiny"),
+    ("Balanced · 145 MB · good on older laptops", "base"),
+    ("Accurate · 480 MB · recommended", "small"),
+    ("Best · 1.5 GB · needs a strong PC", "medium"),
+]
+TIP = "Click where you want the words (Docs, Word, Notepad, WhatsApp…), then press {key}."
+
+
+def pretty_hotkey(hotkey):
+    mac = sys.platform == "darwin"
+    names = {"ctrl": "Ctrl", "alt": "Option" if mac else "Alt", "shift": "Shift",
+             "cmd": "Cmd" if mac else "Win", "space": "Space"}
+    parts = hotkey.replace("<", "").replace(">", "").split("+")
+    return "+".join(names.get(p, p.upper() if len(p) <= 3 else p.title()) for p in parts)
+
+
+def qt_to_pynput(seq):
+    """QKeySequence from the shortcut picker -> pynput hotkey string (None if unusable)."""
+    if seq.isEmpty():
+        return None
+    combo = seq[0]
+    mods = combo.keyboardModifiers()
+    key = combo.key()
+    Qt = QtCore.Qt
+    mac = sys.platform == "darwin"
+    parts = []
+    if mods & Qt.ControlModifier:
+        parts.append("<cmd>" if mac else "<ctrl>")  # Qt reports Cmd as Control on macOS
+    if mods & Qt.MetaModifier:
+        parts.append("<ctrl>" if mac else "<cmd>")
+    if mods & Qt.AltModifier:
+        parts.append("<alt>")
+    if mods & Qt.ShiftModifier:
+        parts.append("<shift>")
+
+    k = key.value if hasattr(key, "value") else int(key)
+    special = {Qt.Key_Space: "<space>", Qt.Key_Tab: "<tab>", Qt.Key_Insert: "<insert>",
+               Qt.Key_Home: "<home>", Qt.Key_End: "<end>", Qt.Key_PageUp: "<page_up>",
+               Qt.Key_PageDown: "<page_down>", Qt.Key_Pause: "<pause>",
+               Qt.Key_ScrollLock: "<scroll_lock>", Qt.Key_Menu: "<menu>"}
+    special = {(s.value if hasattr(s, "value") else int(s)): v for s, v in special.items()}
+    f1 = Qt.Key_F1.value if hasattr(Qt.Key_F1, "value") else int(Qt.Key_F1)
+    if f1 <= k < f1 + 24:
+        parts.append(f"<f{k - f1 + 1}>")
+        return "+".join(parts)
+    if k in special:
+        parts.append(special[k])
+    elif 0x30 <= k <= 0x39 or 0x41 <= k <= 0x5A:
+        parts.append(chr(k).lower())
+    else:
+        return None
+    # a bare letter or Space would fire every time you type it
+    if len(parts) < 2:
+        return None
+    return "+".join(parts)
+
+
+def mic_icon(color, size=64):
+    pm = QtGui.QPixmap(size, size)
+    pm.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(pm)
+    p.setRenderHint(QtGui.QPainter.Antialiasing)
+    p.setPen(QtCore.Qt.NoPen)
+    p.setBrush(QtGui.QColor(24, 24, 30))
+    p.drawEllipse(2, 2, size - 4, size - 4)
+    s = size / 64
+    p.setBrush(QtGui.QColor(color))
+    p.drawRoundedRect(QtCore.QRectF(25 * s, 13 * s, 14 * s, 24 * s), 7 * s, 7 * s)
+    pen = QtGui.QPen(QtGui.QColor(color), 3.2 * s)
+    pen.setCapStyle(QtCore.Qt.RoundCap)
+    p.setPen(pen)
+    p.setBrush(QtCore.Qt.NoBrush)
+    p.drawArc(QtCore.QRectF(19 * s, 20 * s, 26 * s, 24 * s), 200 * 16, 140 * 16)
+    p.drawLine(QtCore.QPointF(32 * s, 44 * s), QtCore.QPointF(32 * s, 51 * s))
+    p.end()
+    return QtGui.QIcon(pm)
+
+
+class Bridge(QtCore.QObject):
+    """Background threads only ever talk to the UI through these signals."""
+
+    state = QtCore.Signal(str, str)
+    level = QtCore.Signal(float)
+    text = QtCore.Signal(str)
+
+
+class Meter(QtWidgets.QWidget):
+    BARS = 14
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(70, 22)
+        self.levels = deque([0.0] * self.BARS, maxlen=self.BARS)
+        self.color = QtGui.QColor(COLORS["idle"])
+
+    def push(self, value):
+        self.levels.append(max(0.0, min(1.0, value)))
+        self.update()
+
+    def decay(self):
+        if any(v > 0.001 for v in self.levels):
+            self.levels.append(self.levels[-1] * 0.6)
+            self.update()
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        p.setPen(QtCore.Qt.NoPen)
+        gap = 2
+        bw = (self.width() - gap * (self.BARS - 1)) / self.BARS
+        h = self.height()
+        for i, v in enumerate(self.levels):
+            bh = max(3.0, (h - 2) * math.sqrt(v))
+            c = QtGui.QColor(self.color)
+            c.setAlphaF(0.3 + 0.7 * v)
+            p.setBrush(c)
+            p.drawRoundedRect(QtCore.QRectF(i * (bw + gap), (h - bh) / 2, bw, bh), bw / 2, bw / 2)
+
+
+class _Button(QtWidgets.QAbstractButton):
+    def __init__(self, size, tooltip, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(size, size)
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+        self.setFocusPolicy(QtCore.Qt.NoFocus)
+        self.setToolTip(tooltip)
+
+    def enterEvent(self, e):
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.update()
+        super().leaveEvent(e)
+
+
+class RecordButton(_Button):
+    def __init__(self, parent=None):
+        super().__init__(32, "Start / stop dictation", parent)
+        self.listening = False
+        self.phase = 0.0
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        r = QtCore.QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        c = r.center()
+        red = QtGui.QColor(COLORS["listening"])
+        if not self.isEnabled():
+            red = QtGui.QColor(90, 90, 100)
+        p.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 80 if self.underMouse() else 38), 1.4))
+        p.setBrush(QtGui.QColor(255, 255, 255, 16))
+        p.drawEllipse(r)
+        p.setPen(QtCore.Qt.NoPen)
+        if self.listening:
+            halo = QtGui.QColor(red)
+            halo.setAlphaF(0.12 + 0.18 * (0.5 + 0.5 * math.sin(self.phase)))
+            p.setBrush(halo)
+            p.drawEllipse(c, 12.5, 12.5)
+            p.setBrush(red)
+            p.drawRoundedRect(QtCore.QRectF(c.x() - 5, c.y() - 5, 10, 10), 2.5, 2.5)
+        else:
+            p.setBrush(red)
+            p.drawEllipse(c, 6.5, 6.5)
+
+
+class IconButton(_Button):
+    def __init__(self, kind, tooltip, parent=None):
+        super().__init__(26, tooltip, parent)
+        self.kind = kind
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        if self.underMouse():
+            p.setPen(QtCore.Qt.NoPen)
+            p.setBrush(QtGui.QColor(255, 255, 255, 24))
+            p.drawEllipse(QtCore.QRectF(self.rect()).adjusted(1, 1, -1, -1))
+        col = TEXT if self.underMouse() else MUTED
+        pen = QtGui.QPen(col, 1.6)
+        pen.setCapStyle(QtCore.Qt.RoundCap)
+        p.setPen(pen)
+        w = self.width()
+        if self.kind == "settings":
+            for y, knob in ((9, 15.5), (13, 10.5), (17, 14.5)):
+                p.drawLine(QtCore.QPointF(7.5, y), QtCore.QPointF(w - 7.5, y))
+                p.setBrush(QtGui.QColor(30, 30, 38))
+                p.drawEllipse(QtCore.QPointF(knob, y), 2.0, 2.0)
+        elif self.kind == "hide":
+            p.drawLine(QtCore.QPointF(8.5, 13), QtCore.QPointF(w - 8.5, 13))
+        else:
+            p.drawLine(QtCore.QPointF(9, 9), QtCore.QPointF(w - 9, w - 9))
+            p.drawLine(QtCore.QPointF(w - 9, 9), QtCore.QPointF(9, w - 9))
+
+
+class Overlay(QtWidgets.QWidget):
+    toggle_requested = QtCore.Signal()
+    settings_requested = QtCore.Signal()
+    hide_requested = QtCore.Signal()
+
+    WIDTH = 452
+
+    def __init__(self, hotkey_label="", mode="toggle", can_hide=True):
+        super().__init__(None)
+        self.setWindowTitle("VoiceType")
+        self.setWindowFlags(QtCore.Qt.FramelessWindowHint | QtCore.Qt.WindowStaysOnTopHint
+                            | QtCore.Qt.Tool | QtCore.Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(QtCore.Qt.WA_TranslucentBackground)
+        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
+        self.setAttribute(QtCore.Qt.WA_MacAlwaysShowToolWindow)
+        self.setFocusPolicy(QtCore.Qt.NoFocus)
+
+        self.hotkey_label = hotkey_label
+        self.mode = mode
+        self.state = "loading"
+        self.phase = 0.0
+        self.dictated = False
+        self._drag = None
+
+        self.dot = QtWidgets.QLabel()
+        self.dot.setFixedSize(8, 8)
+        self.status = QtWidgets.QLabel()
+        self.status.setStyleSheet(f"color: {TEXT.name()}; font-size: 13px; font-weight: 600;")
+        self.hint = QtWidgets.QLabel()
+        self.hint.setStyleSheet(f"color: {MUTED.name()}; font-size: 12px;")
+        self.meter = Meter()
+        self.record = RecordButton()
+        self.record.clicked.connect(self.toggle_requested.emit)
+        self.settings_btn = IconButton("settings", "Settings")
+        self.settings_btn.clicked.connect(self.settings_requested.emit)
+        self.hide_btn = IconButton("hide" if can_hide else "close",
+                                   "Hide (keeps running in the tray)" if can_hide else "Quit")
+        self.hide_btn.clicked.connect(self.hide_requested.emit)
+
+        top = QtWidgets.QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(9)
+        top.addWidget(self.dot)
+        top.addWidget(self.status)
+        top.addWidget(self.hint)
+        top.addStretch(1)
+        top.addWidget(self.meter)
+        top.addSpacing(2)
+        top.addWidget(self.record)
+        top.addWidget(self.settings_btn)
+        top.addWidget(self.hide_btn)
+
+        self.note = QtWidgets.QLabel()
+        self.note.setWordWrap(True)
+        self.note.setVisible(False)
+
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(18, 10, 10, 10)
+        root.setSpacing(5)
+        root.addLayout(top)
+        root.addWidget(self.note)
+        self.setFixedWidth(self.WIDTH)
+
+        self.anim = QtCore.QTimer(self, interval=33, timeout=self._tick)
+        self.anim.start()
+        self.fade = QtCore.QTimer(self, singleShot=True, interval=8000, timeout=self._clear_note)
+        self.set_state("loading")
+
+    # --- state ------------------------------------------------------------
+    def set_hotkey(self, label, mode):
+        self.hotkey_label, self.mode = label, mode
+        self.set_state(self.state)
+
+    def set_state(self, state, detail=""):
+        self.state = state
+        color = COLORS.get(state, COLORS["idle"])
+        self.dot.setStyleSheet(f"background: {color}; border-radius: 4px;")
+        self.meter.color = QtGui.QColor(color)
+        self.record.listening = state == "listening"
+        self.record.setEnabled(state != "loading")
+        verb = "Hold" if self.mode == "hold" else "Press"
+        titles = {
+            "loading": ("Getting ready…", ""),
+            "idle": ("Ready", f"{verb} {self.hotkey_label}"),
+            "listening": ("Listening", "talk naturally"),
+            "working": ("Writing…", ""),
+            "error": ("Needs attention", ""),
+        }
+        title, hint = titles.get(state, (state, ""))
+        self.status.setText(title)
+        self.hint.setText(hint)
+        if state != "listening":
+            self.meter.push(0.0)
+
+        if state == "error":
+            self._set_note(detail or "Something went wrong.", COLORS["error"], fade=False)
+        elif state == "loading" and detail:
+            self._set_note(detail, MUTED.name(), fade=False)
+        elif state == "idle" and not self.dictated:
+            self._set_note(TIP.format(key=self.hotkey_label), MUTED.name(), fade=False)
+        elif state == "listening" and not self.dictated:
+            self._set_note("Each time you pause, your words appear where the cursor is.", MUTED.name(), fade=False)
+        elif state in ("idle", "loading") and not self.fade.isActive():
+            self._clear_note()
+        self.update()
+
+    def set_level(self, value):
+        if self.state == "listening":
+            self.meter.push(value)
+
+    def show_text(self, text):
+        self.dictated = True
+        if text == "⏎":
+            shown = "↵ Enter pressed"
+        elif text:
+            metrics = QtGui.QFontMetrics(self.note.font())
+            shown = "“" + metrics.elidedText(" ".join(text.split()), QtCore.Qt.ElideLeft, self.WIDTH - 60) + "”"
+        else:
+            shown = "Removed the last phrase"
+        self._set_note(shown, TEXT.name(), fade=True)
+
+    def _set_note(self, text, color, fade):
+        self.note.setStyleSheet(f"color: {color}; font-size: 12px;")
+        self.note.setText(text)
+        self.note.setVisible(True)
+        if fade:
+            self.fade.start()
+        else:
+            self.fade.stop()
+        self.adjustSize()
+
+    def _clear_note(self):
+        if self.state == "idle" and not self.dictated:
+            return
+        self.note.setVisible(False)
+        self.adjustSize()
+
+    def _tick(self):
+        self.phase += 0.16
+        self.record.phase = self.phase
+        if self.state == "listening":
+            self.record.update()
+        elif self.state in ("working", "loading"):
+            self.meter.push(0.12 * (0.55 + 0.45 * math.sin(self.phase * 1.5)))
+        else:
+            self.meter.decay()
+
+    # --- look & drag --------------------------------------------------------
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        r = QtCore.QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        grad = QtGui.QLinearGradient(r.topLeft(), r.bottomLeft())
+        grad.setColorAt(0, QtGui.QColor(36, 36, 44, 238))
+        grad.setColorAt(1, QtGui.QColor(20, 20, 26, 238))
+        p.setBrush(grad)
+        p.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 36), 1))
+        radius = 21 if not self.note.isVisible() else 18
+        p.drawRoundedRect(r, radius, radius)
+
+    def mousePressEvent(self, e):
+        if e.button() == QtCore.Qt.LeftButton:
+            self._drag = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, e):
+        if self._drag is not None:
+            self.move(e.globalPosition().toPoint() - self._drag)
+
+    def mouseReleaseEvent(self, _):
+        if self._drag is not None:
+            config.save({"bar_x": self.x(), "bar_y": self.y()})
+        self._drag = None
+
+    def place(self):
+        self.adjustSize()
+        saved = config.load()
+        if "bar_x" in saved:
+            pos = QtCore.QPoint(saved["bar_x"], saved["bar_y"])
+            if any(s.availableGeometry().contains(pos) for s in QtGui.QGuiApplication.screens()):
+                self.move(pos)
+                return
+        screen = QtGui.QGuiApplication.primaryScreen().availableGeometry()
+        self.move(screen.center().x() - self.width() // 2, screen.top() + 24)
+
+
+DIALOG_STYLE = f"""
+QDialog {{ background: #17171D; }}
+QLabel {{ color: #EDEDF2; font-size: 13px; }}
+QLabel[muted="true"] {{ color: #9A9AA8; font-size: 12px; }}
+QLabel[heading="true"] {{ font-size: 17px; font-weight: 600; }}
+QComboBox, QKeySequenceEdit, QLineEdit {{
+    background: #23232B; color: #EDEDF2; border: 1px solid #34343F; border-radius: 8px;
+    padding: 6px 10px; font-size: 13px; min-height: 20px;
+}}
+QComboBox:focus, QKeySequenceEdit:focus, QLineEdit:focus {{ border-color: {PRIMARY}; }}
+QComboBox::drop-down {{ border: none; width: 26px; subcontrol-position: right center; }}
+QComboBox::down-arrow {{ image: url("{{arrow}}"); width: 10px; height: 6px; }}
+QComboBox QAbstractItemView {{ background: #23232B; color: #EDEDF2; selection-background-color: {PRIMARY}; }}
+QCheckBox {{ color: #EDEDF2; font-size: 13px; spacing: 8px; }}
+QPushButton {{
+    background: #26262F; color: #EDEDF2; border: 1px solid #34343F; border-radius: 8px;
+    padding: 7px 16px; font-size: 13px;
+}}
+QPushButton:hover {{ background: #2E2E38; }}
+QPushButton[primary="true"] {{ background: {PRIMARY}; border-color: {PRIMARY}; color: white; font-weight: 600; }}
+QPushButton[primary="true"]:hover {{ background: #8299FF; }}
+QPushButton[danger="true"] {{ color: #FF7A85; border-color: transparent; background: transparent; }}
+QFrame#card {{ background: #1E1E26; border: 1px solid #2B2B35; border-radius: 10px; }}
+"""
+
+
+def _dialog_style():
+    arrow = config.HOME / "chevron.svg"
+    if not arrow.exists():
+        arrow.parent.mkdir(parents=True, exist_ok=True)
+        arrow.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6">'
+                         '<path d="M1 1l4 4 4-4" fill="none" stroke="#9A9AA8" stroke-width="1.6" '
+                         'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    return DIALOG_STYLE.replace("{arrow}", arrow.as_posix())
+
+
+class SettingsDialog(QtWidgets.QDialog):
+    quit_requested = QtCore.Signal()
+
+    def __init__(self, args, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("VoiceType settings")
+        self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint)
+        self.setStyleSheet(_dialog_style())
+        self.setMinimumWidth(560)
+        self.args = args
+
+        heading = QtWidgets.QLabel("Settings")
+        heading.setProperty("heading", True)
+
+        self.mic = QtWidgets.QComboBox()
+        self.mic.addItem("System default", None)
+        from .cli import input_devices
+
+        for _, name in input_devices():
+            self.mic.addItem(name, name)
+        self._select(self.mic, args.input_device)
+
+        self.hotkey = args.hotkey
+        self.key_edit = QtWidgets.QKeySequenceEdit()
+        self.key_edit.setMaximumSequenceLength(1)
+        self.key_edit.setToolTip("Click here, then press the keys you want to use")
+        self.key_label = QtWidgets.QLabel(pretty_hotkey(args.hotkey))
+        self.key_label.setProperty("muted", True)
+        self.key_edit.editingFinished.connect(self._key_changed)
+        reset = QtWidgets.QPushButton("Default")
+        reset.clicked.connect(self._key_reset)
+        key_row = QtWidgets.QHBoxLayout()
+        key_row.addWidget(self.key_edit, 1)
+        key_row.addWidget(reset)
+
+        self.mode = QtWidgets.QComboBox()
+        self.mode.addItem("Press once to start, press again to stop", "toggle")
+        self.mode.addItem("Hold the keys while you talk", "hold")
+        self._select(self.mode, args.mode)
+
+        english_model = args.model.endswith(".en")
+        self.language = QtWidgets.QComboBox()
+        for label, code in LANGUAGES:
+            self.language.addItem(label, code)
+        self._select(self.language, "en" if english_model else (args.language or "auto"))
+
+        self.accuracy = QtWidgets.QComboBox()
+        for label, size in ACCURACY:
+            self.accuracy.addItem(label, size)
+        size = args.model.removesuffix(".en")
+        if self.accuracy.findData(size) < 0:
+            self.accuracy.addItem(f"Custom: {args.model}", size)
+        self._select(self.accuracy, size)
+
+        self.insert = QtWidgets.QComboBox()
+        self.insert.addItem("Paste: fast, works in Docs, Word, WhatsApp", "paste")
+        self.insert.addItem("Type key by key: for apps that block pasting", "type")
+        self._select(self.insert, args.insert)
+
+        self.beep = QtWidgets.QCheckBox("Play a short sound when dictation starts and stops")
+        self.beep.setChecked(not args.no_beep)
+        self.punct = QtWidgets.QCheckBox("Let me say “comma”, “period”, “question mark”")
+        self.punct.setChecked(args.spoken_punctuation)
+
+        form = QtWidgets.QFormLayout()
+        form.setLabelAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+        form.addRow("Microphone", self.mic)
+        form.addRow("Shortcut", key_row)
+        form.addRow("", self.key_label)
+        form.addRow("Shortcut works by", self.mode)
+        form.addRow("Language", self.language)
+        form.addRow("Accuracy", self.accuracy)
+        form.addRow("Put text in by", self.insert)
+        form.addRow("", self.beep)
+        form.addRow("", self.punct)
+
+        card = QtWidgets.QFrame(objectName="card")
+        card_l = QtWidgets.QVBoxLayout(card)
+        card_l.setContentsMargins(14, 12, 14, 12)
+        title = QtWidgets.QLabel("Things you can say")
+        title.setStyleSheet("font-weight: 600;")
+        cmds = QtWidgets.QLabel(
+            "“new line”  ·  “new paragraph”  ·  “scratch that” (removes the last phrase)  ·  "
+            "“press enter” (sends a WhatsApp message)")
+        cmds.setWordWrap(True)
+        cmds.setProperty("muted", True)
+        card_l.addWidget(title)
+        card_l.addWidget(cmds)
+
+        self.note = QtWidgets.QLabel("Changing language or accuracy downloads a new model the first time.")
+        self.note.setProperty("muted", True)
+        self.note.setWordWrap(True)
+
+        quit_btn = QtWidgets.QPushButton("Quit VoiceType")
+        quit_btn.setProperty("danger", True)
+        quit_btn.clicked.connect(self._quit)
+        cancel = QtWidgets.QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        save = QtWidgets.QPushButton("Save")
+        save.setProperty("primary", True)
+        save.setDefault(True)
+        save.clicked.connect(self.accept)
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addWidget(quit_btn)
+        buttons.addStretch(1)
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(22, 20, 22, 18)
+        root.setSpacing(14)
+        root.addWidget(heading)
+        root.addLayout(form)
+        root.addWidget(card)
+        root.addWidget(self.note)
+        root.addLayout(buttons)
+
+    @staticmethod
+    def _select(combo, value):
+        i = combo.findData(value)
+        combo.setCurrentIndex(max(0, i))
+
+    def _key_changed(self):
+        hk = qt_to_pynput(self.key_edit.keySequence())
+        if hk:
+            self.hotkey = hk
+            self.key_label.setText(pretty_hotkey(hk))
+            self.key_label.setStyleSheet("")
+        else:
+            self.key_label.setText("Use a modifier (Ctrl, Alt, Shift) with a key, or an F-key on its own.")
+            self.key_label.setStyleSheet(f"color: {COLORS['error']};")
+        self.key_edit.clear()
+
+    def _key_reset(self):
+        from .cli import DEFAULT_HOTKEY
+
+        self.hotkey = DEFAULT_HOTKEY
+        self.key_label.setText(pretty_hotkey(DEFAULT_HOTKEY))
+        self.key_label.setStyleSheet("")
+
+    def _quit(self):
+        self.reject()
+        self.quit_requested.emit()
+
+    def values(self):
+        lang = self.language.currentData()
+        size = self.accuracy.currentData()
+        if lang == "en" and size not in ("large-v3", "large-v2", "turbo"):
+            model, language = f"{size}.en", None
+        else:
+            model, language = size, (None if lang == "auto" else lang)
+        return dict(
+            input_device=self.mic.currentData(),
+            hotkey=self.hotkey,
+            mode=self.mode.currentData(),
+            model=model,
+            language=language,
+            insert=self.insert.currentData(),
+            no_beep=not self.beep.isChecked(),
+            spoken_punctuation=self.punct.isChecked(),
+        )
+
+
+class Controller(QtCore.QObject):
+    """Owns the speech engine, the dictation pipeline and the global shortcut."""
+
+    def __init__(self, args, engine, bridge):
+        super().__init__()
+        self.args = args
+        self.engine = engine
+        self.bridge = bridge
+        self.app = None
+        self.listener = None
+        self._busy = threading.Lock()
+
+    def start(self):
+        threading.Thread(target=self._boot, daemon=True).start()
+
+    def _boot(self):
+        from .cli import Dictation, make_engine, make_hotkey_listener
+
+        with self._busy:
+            self.bridge.state.emit("loading", "")
+            try:
+                a, e = self.args, self.engine
+                same_model = e is not None and e.model is not None and \
+                    (e.model_name, e.device, e.compute_type) == (a.model, a.device, a.compute_type)
+                if same_model:
+                    e.language = "en" if (a.language is None and a.model.endswith(".en")) else a.language
+                    e.prompt = a.prompt
+                else:
+                    e = make_engine(a)
+                    e.load(on_status=lambda m: self.bridge.state.emit("loading", m))
+                    self.engine = e
+
+                from .output import Writer
+
+                self.app = Dictation(a, e, Writer(a.insert),
+                                     on_state=lambda s: self.bridge.state.emit(s, ""),
+                                     on_level=self.bridge.level.emit,
+                                     on_text=self.bridge.text.emit,
+                                     on_error=lambda m: self.bridge.state.emit("error", m))
+                self.listener = make_hotkey_listener(self.app, a.hotkey, a.mode)
+                self.listener.start()
+                self.bridge.state.emit("idle", "")
+            except Exception as exc:
+                print(f"[error] {exc}", file=sys.stderr)
+                self.bridge.state.emit("error", str(exc)[:300])
+
+    def toggle(self):
+        if self.app:
+            self.app.request("toggle")
+        else:
+            self.start()  # retry after a failed start
+
+    def apply(self, values):
+        self.shutdown()
+        for k, v in values.items():
+            setattr(self.args, k, v)
+        config.save_args(self.args)
+        self.start()
+
+    def shutdown(self):
+        if self.listener:
+            self.listener.stop()
+            self.listener = None
+        if self.app:
+            self.app.close()
+            self.app = None
+
+
+def _single_instance(qt, on_ping):
+    """Two copies would type everything twice. A second launch just shows the first one's bar."""
+    name = f"voicetype-{getpass.getuser()}"
+    sock = QtNetwork.QLocalSocket()
+    sock.connectToServer(name)
+    if sock.waitForConnected(300):
+        sock.write(b"show")
+        sock.waitForBytesWritten(300)
+        return None
+    QtNetwork.QLocalServer.removeServer(name)
+    server = QtNetwork.QLocalServer(qt)
+    server.newConnection.connect(lambda: (server.nextPendingConnection(), on_ping()))
+    server.listen(name)
+    return server
+
+
+def _log_to_file_if_no_console():
+    if sys.stdout is None or sys.stderr is None:
+        config.HOME.mkdir(parents=True, exist_ok=True)
+        log = open(config.HOME / "voicetype.log", "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+
+
+def run_overlay(args, engine):
+    _log_to_file_if_no_console()
+    qt = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
+    qt.setApplicationName("VoiceType")
+    qt.setQuitOnLastWindowClosed(False)
+    qt.setWindowIcon(mic_icon(COLORS["idle"]))
+
+    has_tray = QtWidgets.QSystemTrayIcon.isSystemTrayAvailable()
+    overlay = Overlay(pretty_hotkey(args.hotkey), args.mode, can_hide=has_tray)
+
+    def show_bar():
+        overlay.show()
+        overlay.raise_()
+
+    server = _single_instance(qt, show_bar)
+    if server is None:
+        print("VoiceType is already running.")
+        return 0
+
+    bridge = Bridge()
+    ctl = Controller(args, engine, bridge)
+
+    tray = None
+    if has_tray:
+        tray = QtWidgets.QSystemTrayIcon(mic_icon(COLORS["idle"]), qt)
+        menu = QtWidgets.QMenu()
+        act_toggle = menu.addAction("Start dictation", ctl.toggle)
+        menu.addAction("Show / hide bar", lambda: overlay.setVisible(not overlay.isVisible()))
+        menu.addAction("Settings…", lambda: open_settings())
+        menu.addSeparator()
+        menu.addAction("Quit VoiceType", qt.quit)
+        tray.setContextMenu(menu)
+        tray.activated.connect(
+            lambda reason: show_bar() if reason == QtWidgets.QSystemTrayIcon.Trigger else None)
+        tray.setToolTip("VoiceType")
+        tray.show()
+
+    def on_state(state, detail):
+        overlay.set_state(state, detail)
+        if tray:
+            tray.setIcon(mic_icon(COLORS.get(state, COLORS["idle"])))
+            act_toggle.setText("Stop dictation" if state == "listening" else "Start dictation")
+            tray.setToolTip(f"VoiceType: {overlay.status.text()}")
+
+    bridge.state.connect(on_state)
+    bridge.level.connect(overlay.set_level)
+    bridge.text.connect(overlay.show_text)
+
+    hint_shown = [False]
+
+    def hide_bar():
+        if not has_tray:
+            qt.quit()
+            return
+        overlay.hide()
+        if not hint_shown[0]:
+            hint_shown[0] = True
+            tray.showMessage("VoiceType is still on",
+                             f"Your shortcut ({pretty_hotkey(ctl.args.hotkey)}) still works. "
+                             "Click the tray icon to bring the bar back.",
+                             mic_icon(COLORS["idle"]), 4000)
+
+    def open_settings():
+        dlg = SettingsDialog(ctl.args)
+        dlg.quit_requested.connect(qt.quit)
+        if dlg.exec() == QtWidgets.QDialog.Accepted:
+            values = dlg.values()
+            overlay.set_hotkey(pretty_hotkey(values["hotkey"]), values["mode"])
+            ctl.apply(values)
+
+    overlay.toggle_requested.connect(ctl.toggle)
+    overlay.settings_requested.connect(open_settings)
+    overlay.hide_requested.connect(hide_bar)
+    overlay.place()
+    overlay.show()
+    # some window managers move new windows when they first appear; put it back where it belongs
+    QtCore.QTimer.singleShot(150, overlay.place)
+    ctl.start()
+
+    code = qt.exec()
+    ctl.shutdown()
+    return code

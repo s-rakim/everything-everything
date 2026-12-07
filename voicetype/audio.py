@@ -1,0 +1,85 @@
+"""Microphone capture and silence-based utterance splitting."""
+
+from collections import deque
+
+import numpy as np
+
+SAMPLE_RATE = 16000
+BLOCK = 480  # 30 ms at 16 kHz
+
+
+class Endpointer:
+    """Collects audio blocks and emits one array per spoken phrase.
+
+    A phrase ends after `silence_ms` of quiet, or when it runs past `max_s`.
+    The noise floor is tracked while idle, so a hissy mic or a fan in the
+    room does not keep the recorder stuck "on".
+    """
+
+    def __init__(self, silence_ms=700, min_ms=200, max_s=25, threshold=0.012, preroll_ms=300):
+        block_ms = 1000 * BLOCK / SAMPLE_RATE
+        self.silence_blocks = max(1, round(silence_ms / block_ms))
+        self.min_speech_blocks = max(1, round(min_ms / block_ms))
+        self.max_blocks = round(max_s * 1000 / block_ms)
+        self.base_threshold = threshold
+        self.noise = 0.0
+        self._pre = deque(maxlen=max(1, round(preroll_ms / block_ms)))
+        self._reset()
+
+    def _reset(self):
+        self._buf = []
+        self._quiet = 0
+        self._voiced = 0
+        self._speaking = False
+
+    def feed(self, block):
+        block = np.asarray(block, dtype=np.float32).reshape(-1)
+        rms = float(np.sqrt(np.mean(block * block))) if block.size else 0.0
+        loud = rms > max(self.base_threshold, self.noise * 3)
+
+        if not self._speaking:
+            self._pre.append(block)
+            if loud:
+                self._speaking = True
+                self._buf = list(self._pre)
+                self._pre.clear()
+                self._quiet = 0
+                self._voiced = 1
+            else:
+                self.noise = 0.95 * self.noise + 0.05 * rms
+            return []
+
+        self._buf.append(block)
+        self._quiet = 0 if loud else self._quiet + 1
+        self._voiced += loud
+        if self._quiet >= self.silence_blocks or len(self._buf) >= self.max_blocks:
+            audio = self._finish()
+            return [audio] if audio is not None else []
+        return []
+
+    def flush(self):
+        """Return whatever is buffered (used when recording stops)."""
+        if not self._speaking:
+            return None
+        return self._finish()
+
+    def _finish(self):
+        blocks, quiet, voiced = self._buf, self._quiet, self._voiced
+        self._reset()
+        if voiced < self.min_speech_blocks:
+            return None
+        keep = len(blocks) - max(0, quiet - 3)  # leave a little trailing silence
+        return np.concatenate(blocks[:keep])
+
+
+def beep(freq, ms=80):
+    """Short tone so you can hear when dictation switches on and off."""
+    try:
+        import sounddevice as sd
+
+        t = np.arange(int(SAMPLE_RATE * ms / 1000)) / SAMPLE_RATE
+        tone = (0.2 * np.sin(2 * np.pi * freq * t) * np.hanning(t.size)).astype(np.float32)
+        sd.play(tone, SAMPLE_RATE)
+        sd.wait()
+    except Exception:
+        pass
