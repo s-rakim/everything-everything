@@ -47,10 +47,25 @@ def test_overlay_never_takes_focus_and_renders_every_state(qapp):
         o.set_state(s, "detail")
         o.set_level(0.5)
         assert not o.grab().isNull()
-    o.show_text("Hello world")
+    o.show_text("text", "Hello world")
     assert "Hello world" in o.note.text()
-    o.show_text("")
-    assert "Removed" in o.note.text()
+    o.show_text("cmd", "Removed “Hello world”")
+    assert o.note.text().startswith("› Removed")
+    o.set_mode("caps")
+    o.set_state("listening")
+    assert "ALL CAPS" in o.hint.text()
+    o.set_mode("none")
+    assert "ALL CAPS" not in o.hint.text()
+
+
+def test_commands_window_lists_and_filters(qapp):
+    from voicetype.overlay import CommandsDialog
+
+    d = CommandsDialog()
+    assert "scratch that" in d.view.toPlainText()
+    d.search.setText("bold")
+    text = d.view.toPlainText()
+    assert "bold that" in text and "spell" not in text
 
 
 def test_settings_dialog_maps_choices_to_models(qapp):

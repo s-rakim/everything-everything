@@ -34,14 +34,73 @@ The little bar at the top of the screen shows what's going on. It never takes fo
 
 ### Things you can say
 
+Say a command on its own, with a short pause before and after. Punctuation and symbols also work in the middle of a sentence. The full list is in the app too: say "press help", or open it from the tray or Settings.
+
+**Writing**
+
 | Say | What happens |
 |---|---|
-| "new line" | starts a new line |
-| "new paragraph" | blank line, new paragraph |
-| "scratch that" / "delete that" | removes the last phrase you said |
-| "press enter" / "send message" | presses Enter, handy for sending a WhatsApp message |
+| "new line" · "new paragraph" | line break / blank line |
+| "press enter" · "press tab" | presses the key. Enter sends a WhatsApp message |
+| "spell bravo oscar bravo" · "spell capital b o b" | types the letters exactly: "bob", "Bob" |
+| "uppercase john" · "all caps nasa" | types one word in that case: "John", "NASA" |
+| "caps lock on" / "off" · "title lock on" / "off" | everything in CAPITALS / Every Word Capitalised until you turn it off |
+| "add space" | one space |
 
-Punctuation is added automatically. If you'd rather say "comma" and "period" out loud, turn that on in Settings.
+**Punctuation and symbols**
+
+| Say | Get |
+|---|---|
+| "question mark" · "exclamation mark" · "semicolon" · "press colon" | ? ! ; : |
+| "open quote" … "close quote" (also single quote) | " " |
+| "open paren" … "close paren" · bracket · brace · angle bracket | ( ) [ ] { } < > |
+| "em dash" · "press hyphen" · "underscore" | — - _ |
+| "forward slash" · "back slash" · "press pipe" | / \ \| |
+| "at sign" · "hash symbol" · "dollar sign" · "percent sign" | @ # $ % |
+| "ampersand" · "plus sign" · "equals sign" · "press asterisk" | & + = * |
+| "press tilde" · "press caret" · "apostrophe" · "ellipsis" | ~ ^ ' ... |
+
+Whisper already punctuates as you talk, so everyday words like "comma", "period", "colon", "dash", "dot", "hashtag" and maths between numbers ("2 plus 2 equals 4") are left as words unless you turn on **Treat everyday words as punctuation** in Settings. That way "a short period of time" stays as it is.
+
+**Fixing mistakes**
+
+| Say | What happens |
+|---|---|
+| "scratch that" · "delete that" | removes what you just said, or the selected text |
+| "scratch that twice" | removes the last two phrases |
+| "restore that" | puts back what you last scratched |
+| "undo that" | reverses VoiceType's last change ("press undo" is the app's own undo) |
+| "delete last word" · "delete last 3 words" | removes words before the cursor |
+| "backspace" · "backspace 5 times" | presses Backspace |
+| "delete line" · "select line" | the line the cursor is on |
+
+**Selecting and formatting**
+
+| Say | What happens |
+|---|---|
+| "select that" | selects what you just said |
+| "select sentence" · "select previous sentence" | say it again to keep going back |
+| "select paragraph" · "select previous paragraph" | same for paragraphs |
+| "select quarterly report" | selects those words. Then just talk to replace them |
+| "bold that" · "italicize that" · "underline that" · "unbold that" | formats the selection, or what you just said |
+| "bold quarterly report" | finds and formats those words |
+| "uppercase that" · "lowercase that" · "capitalize that" · "title case that" | changes case |
+| "select all" | selects everything |
+
+Selecting works on what you've dictated since you started talking. VoiceType doesn't read your document, so if you click somewhere or type yourself it lets go of that and won't guess. Case and format commands then work on whatever you've selected with the mouse.
+
+**Keys, shortcuts, apps**
+
+| Say | What happens |
+|---|---|
+| "press copy" · "paste" · "cut" · "undo" · "redo" · "save" · "find" · "print" · "new tab" | the usual shortcut (Ctrl on Windows/Linux, Cmd on Mac) |
+| "press control shift t" · "press alt f4" · "press command c" | any key combination |
+| "press escape" · "home" · "end" · "page up" · "left" · "f5" | single keys |
+| "press emoji" | the emoji picker (Windows, Mac) |
+| "open google" · "youtube" · "gmail" · "google docs" · "new doc" | opens the site |
+| "open bbc dot co dot uk" | any website |
+| "press word" · "excel" · "powerpoint" · "outlook" · "notepad" · "whatsapp" | opens the app |
+| "press settings" · "press help" · "stop listening" | VoiceType itself |
 
 ### Settings
 

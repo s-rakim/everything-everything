@@ -112,7 +112,8 @@ class Bridge(QtCore.QObject):
 
     state = QtCore.Signal(str, str)
     level = QtCore.Signal(float)
-    text = QtCore.Signal(str)
+    text = QtCore.Signal(str, str)
+    ui = QtCore.Signal(str)
 
 
 class Meter(QtWidgets.QWidget):
@@ -314,7 +315,8 @@ class Overlay(QtWidgets.QWidget):
         }
         title, hint = titles.get(state, (state, ""))
         self.status.setText(title)
-        self.hint.setText(hint)
+        badge = {"caps": "ALL CAPS", "title": "Title Case"}.get(getattr(self, "text_mode", None))
+        self.hint.setText(f"{hint}  ·  {badge}" if badge and hint else (badge or hint))
         if state != "listening":
             self.meter.push(0.0)
 
@@ -334,16 +336,21 @@ class Overlay(QtWidgets.QWidget):
         if self.state == "listening":
             self.meter.push(value)
 
-    def show_text(self, text):
+    def show_text(self, kind, text):
         self.dictated = True
-        if text == "⏎":
-            shown = "↵ Enter pressed"
-        elif text:
-            metrics = QtGui.QFontMetrics(self.note.font())
-            shown = "“" + metrics.elidedText(" ".join(text.split()), QtCore.Qt.ElideLeft, self.WIDTH - 60) + "”"
+        metrics = QtGui.QFontMetrics(self.note.font())
+        flat = " ".join(text.split())
+        if kind == "text":
+            shown = "“" + metrics.elidedText(flat, QtCore.Qt.ElideLeft, self.WIDTH - 60) + "”"
+            color = TEXT.name()
         else:
-            shown = "Removed the last phrase"
-        self._set_note(shown, TEXT.name(), fade=True)
+            shown = ("› " if kind == "cmd" else "") + metrics.elidedText(flat, QtCore.Qt.ElideRight, self.WIDTH - 60)
+            color = PRIMARY if kind == "cmd" else COLORS["error"]
+        self._set_note(shown, color, fade=True)
+
+    def set_mode(self, mode):
+        self.text_mode = None if mode == "none" else mode
+        self.set_state(self.state)
 
     def _set_note(self, text, color, fade):
         self.note.setStyleSheet(f"color: {color}; font-size: 12px;")
@@ -432,6 +439,11 @@ QPushButton[primary="true"] {{ background: {PRIMARY}; border-color: {PRIMARY}; c
 QPushButton[primary="true"]:hover {{ background: #8299FF; }}
 QPushButton[danger="true"] {{ color: #FF7A85; border-color: transparent; background: transparent; }}
 QFrame#card {{ background: #1E1E26; border: 1px solid #2B2B35; border-radius: 10px; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: #3A3A46; border-radius: 4px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: #4A4A58; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
 """
 
 
@@ -506,7 +518,7 @@ class SettingsDialog(QtWidgets.QDialog):
 
         self.beep = QtWidgets.QCheckBox("Play a short sound when dictation starts and stops")
         self.beep.setChecked(not args.no_beep)
-        self.punct = QtWidgets.QCheckBox("Let me say “comma”, “period”, “question mark”")
+        self.punct = QtWidgets.QCheckBox("Treat everyday words like “comma”, “period”, “dash” as punctuation")
         self.punct.setChecked(args.spoken_punctuation)
 
         form = QtWidgets.QFormLayout()
@@ -529,12 +541,15 @@ class SettingsDialog(QtWidgets.QDialog):
         title = QtWidgets.QLabel("Things you can say")
         title.setStyleSheet("font-weight: 600;")
         cmds = QtWidgets.QLabel(
-            "“new line”  ·  “new paragraph”  ·  “scratch that” (removes the last phrase)  ·  "
-            "“press enter” (sends a WhatsApp message)")
+            "“new paragraph”  ·  “scratch that”  ·  “select that”  ·  “bold that”  ·  “question mark”  ·  "
+            "“press enter”  ·  “press control z”  ·  “open google”  ·  “spell bravo oscar bravo”")
         cmds.setWordWrap(True)
         cmds.setProperty("muted", True)
+        all_cmds = QtWidgets.QPushButton("See all voice commands")
+        all_cmds.clicked.connect(lambda: show_commands(self))
         card_l.addWidget(title)
         card_l.addWidget(cmds)
+        card_l.addWidget(all_cmds, 0, QtCore.Qt.AlignLeft)
 
         self.note = QtWidgets.QLabel("Changing language or accuracy downloads a new model the first time.")
         self.note.setProperty("muted", True)
@@ -610,6 +625,75 @@ class SettingsDialog(QtWidgets.QDialog):
         )
 
 
+class CommandsDialog(QtWidgets.QDialog):
+    """Every voice command, grouped and searchable."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from .commands import HELP
+
+        self.setWindowTitle("VoiceType voice commands")
+        self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint)
+        self.setStyleSheet(_dialog_style() + """
+            QTextBrowser { background: #17171D; border: none; color: #EDEDF2; font-size: 13px; }
+        """)
+        self.resize(640, 640)
+        heading = QtWidgets.QLabel("Things you can say")
+        heading.setProperty("heading", True)
+        sub = QtWidgets.QLabel("Say a command on its own, with a short pause before and after. "
+                               "Punctuation and symbols also work in the middle of a sentence.")
+        sub.setProperty("muted", True)
+        sub.setWordWrap(True)
+        self.search = QtWidgets.QLineEdit(placeholderText="Search, e.g. bold, quote, undo")
+        self.search.textChanged.connect(self._render)
+        self.view = QtWidgets.QTextBrowser()
+        self.view.setOpenLinks(False)
+        close = QtWidgets.QPushButton("Close")
+        close.setProperty("primary", True)
+        close.clicked.connect(self.accept)
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(22, 20, 22, 18)
+        root.setSpacing(10)
+        root.addWidget(heading)
+        root.addWidget(sub)
+        root.addWidget(self.search)
+        root.addWidget(self.view, 1)
+        root.addWidget(close, 0, QtCore.Qt.AlignRight)
+        self.help = HELP
+        self._render()
+
+    def _render(self):
+        import html
+
+        q = self.search.text().strip().lower()
+        parts = []
+        for group, rows in self.help:
+            hits = [r for r in rows if not q or q in r[0].lower() or q in r[1].lower() or q in group.lower()]
+            if not hits:
+                continue
+            parts.append(f"<h3 style='color:#EDEDF2;margin:14px 0 6px 0'>{html.escape(group)}</h3>"
+                         "<table width='100%' cellspacing='0' cellpadding='5'>")
+            for say, does in hits:
+                parts.append(
+                    f"<tr><td width='55%' style='color:{PRIMARY}'>{html.escape(say)}</td>"
+                    f"<td style='color:#9A9AA8'>{html.escape(does)}</td></tr>")
+            parts.append("</table>")
+        self.view.setHtml("".join(parts) or "<p style='color:#9A9AA8'>No commands match that.</p>")
+
+
+_open_commands = []
+
+
+def show_commands(parent=None):
+    if _open_commands and _open_commands[0].isVisible():
+        _open_commands[0].raise_()
+        _open_commands[0].activateWindow()
+        return
+    dlg = CommandsDialog(parent)
+    _open_commands[:] = [dlg]
+    dlg.show()
+
+
 class Controller(QtCore.QObject):
     """Owns the speech engine, the dictation pipeline and the global shortcut."""
 
@@ -648,7 +732,8 @@ class Controller(QtCore.QObject):
                                      on_state=lambda s: self.bridge.state.emit(s, ""),
                                      on_level=self.bridge.level.emit,
                                      on_text=self.bridge.text.emit,
-                                     on_error=lambda m: self.bridge.state.emit("error", m))
+                                     on_error=lambda m: self.bridge.state.emit("error", m),
+                                     on_ui=self.bridge.ui.emit)
                 self.listener = make_hotkey_listener(self.app, a.hotkey, a.mode)
                 self.listener.start()
                 self.bridge.state.emit("idle", "")
@@ -731,6 +816,7 @@ def run_overlay(args, engine):
         act_toggle = menu.addAction("Start dictation", ctl.toggle)
         menu.addAction("Show / hide bar", lambda: overlay.setVisible(not overlay.isVisible()))
         menu.addAction("Settings…", lambda: open_settings())
+        menu.addAction("Voice commands…", lambda: show_commands())
         menu.addSeparator()
         menu.addAction("Quit VoiceType", qt.quit)
         tray.setContextMenu(menu)
@@ -749,6 +835,16 @@ def run_overlay(args, engine):
     bridge.state.connect(on_state)
     bridge.level.connect(overlay.set_level)
     bridge.text.connect(overlay.show_text)
+
+    def on_ui(name):
+        if name == "settings":
+            QtCore.QTimer.singleShot(0, open_settings)
+        elif name == "help":
+            show_commands()
+        elif name.startswith("mode:"):
+            overlay.set_mode(name.split(":", 1)[1])
+
+    bridge.ui.connect(on_ui)
 
     hint_shown = [False]
 

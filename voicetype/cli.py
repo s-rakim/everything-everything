@@ -9,7 +9,7 @@ import numpy as np
 from . import config
 from .audio import BLOCK, SAMPLE_RATE, Endpointer, beep
 from .engine import DEFAULT_MODELS_DIR, Engine
-from .formatting import Formatter
+from .editor import Editor
 
 DEFAULT_HOTKEY = "<ctrl>+<alt>+<space>"
 
@@ -37,7 +37,7 @@ def parse_args(argv=None, use_config=True):
     p.add_argument("--spoken-punctuation", action="store_true",
                    help="treat saying 'comma', 'period', 'question mark' etc. as punctuation")
     p.add_argument("--no-commands", action="store_true",
-                   help="disable 'new line', 'new paragraph', 'scratch that', 'press enter'")
+                   help="turn off voice commands ('new line', 'scratch that', 'press enter', 'select that'...)")
     p.add_argument("--no-beep", action="store_true")
     p.add_argument("--no-ui", action="store_true", help="console only, no floating bar")
     p.add_argument("--offline", action="store_true", help="never touch the network (fails if the model is missing)")
@@ -80,15 +80,18 @@ def _noop(*_):
 
 
 class Dictation:
-    """Mic -> phrase splitter -> Whisper -> formatter -> focused window.
+    """Mic -> phrase splitter -> Whisper -> editor -> focused window.
 
     on_state(state): "listening", "working" or "idle".
     on_level(x): mic level 0..1, about 20 times a second.
-    on_text(text): each phrase after it went in ("" after "scratch that").
+    on_text(kind, message): what happened with each phrase. kind is "text"
+        (words went in), "cmd" (a command ran) or "warn" (it couldn't).
     on_error(message): the mic couldn't be opened, etc.
+    on_ui(name): a voice command wants the UI ("settings", "help", "mode:caps"...).
     """
 
-    def __init__(self, args, engine, writer, on_state=None, on_level=None, on_text=None, on_error=None):
+    def __init__(self, args, engine, writer, on_state=None, on_level=None, on_text=None,
+                 on_error=None, on_ui=None):
         self.args = args
         self.engine = engine
         self.writer = writer
@@ -96,7 +99,9 @@ class Dictation:
         self.on_level = on_level or _noop
         self.on_text = on_text or _noop
         self.on_error = on_error or _noop
-        self.fmt = Formatter(commands=not args.no_commands, spoken_punct=args.spoken_punctuation)
+        self.on_ui = on_ui or _noop
+        self.editor = Editor(writer, commands=not args.no_commands,
+                             spoken_punct=args.spoken_punctuation, on_ui=self._ui)
         self.endpointer = self._new_endpointer()
         self.jobs = queue.Queue()
         self.controls = queue.Queue()
@@ -108,6 +113,16 @@ class Dictation:
         self._last_level = 0.0
         threading.Thread(target=self._worker, daemon=True).start()
         threading.Thread(target=self._control_loop, daemon=True).start()
+
+    def _ui(self, name):
+        if name == "stop":
+            self.request("stop")
+        else:
+            self.on_ui(name)
+
+    def context_lost(self):
+        """You clicked or typed: forget what we know about the text around the cursor."""
+        self.editor.reset()
 
     def _new_endpointer(self):
         return Endpointer(silence_ms=self.args.silence_ms, threshold=self.args.threshold)
@@ -140,7 +155,7 @@ class Dictation:
             return
         if not self.args.no_beep:
             beep(880)
-        self.fmt.reset()
+        self.editor.reset()
         self.endpointer = self._new_endpointer()
         stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=BLOCK,
                                 device=resolve_device(self.args.input_device), callback=self._on_audio)
@@ -191,20 +206,13 @@ class Dictation:
                 self.on_state("listening" if self.active else "idle")
 
     def handle_text(self, raw):
-        result = self.fmt.process(raw)
-        if result.kind == "none":
-            return result
+        if not raw.strip():
+            return None
         self.keys_free.wait(timeout=10)
-        if result.kind == "insert":
-            self.writer.write(result.text)
-            self.on_text(result.text.strip())
-        elif result.kind == "undo":
-            self.writer.backspace(result.count)
-            self.on_text("")
-        elif result.kind == "key":
-            self.writer.press(result.text)
-            self.on_text("⏎")
-        return result
+        feedback = self.editor.handle(raw)
+        if feedback:
+            self.on_text(*feedback)
+        return feedback
 
 
 def friendly_mic_error(exc):
@@ -217,38 +225,67 @@ def friendly_mic_error(exc):
     return f"Microphone problem: {msg}"
 
 
+class Listeners:
+    """The global shortcut, plus noticing when you click or type yourself."""
+
+    def __init__(self, app, hotkey, mode):
+        from pynput import keyboard, mouse
+
+        combo = set(keyboard.HotKey.parse(hotkey))
+        modifiers = {keyboard.Key.ctrl, keyboard.Key.alt, keyboard.Key.shift, keyboard.Key.cmd}
+        blocking = combo | modifiers
+        held = set()
+        fired = [False]
+        ours = getattr(app.writer, "injecting", lambda: False)
+
+        def refresh_gate():
+            if held & blocking:
+                app.keys_free.clear()
+            else:
+                app.keys_free.set()
+
+        def on_press(key):
+            k = self.kb.canonical(key)
+            held.add(k)
+            refresh_gate()
+            if ours():
+                return  # a key VoiceType itself is pressing
+            if combo <= held:
+                if not fired[0]:
+                    fired[0] = True
+                    app.request("toggle" if mode == "toggle" else "start")
+            elif k not in blocking:
+                app.context_lost()  # you're typing yourself
+
+        def on_release(key):
+            held.discard(self.kb.canonical(key))
+            if not combo <= held and fired[0]:
+                fired[0] = False
+                if mode == "hold":
+                    app.request("stop")
+            refresh_gate()
+
+        def on_click(x, y, button, pressed):
+            if pressed:
+                app.context_lost()
+
+        self.kb = keyboard.Listener(on_press=on_press, on_release=on_release)
+        self.mouse = mouse.Listener(on_click=on_click)
+
+    def start(self):
+        self.kb.start()
+        self.mouse.start()
+
+    def stop(self):
+        self.kb.stop()
+        self.mouse.stop()
+
+    def join(self):
+        self.kb.join()
+
+
 def make_hotkey_listener(app, hotkey, mode):
-    """One keyboard listener for both modes. It also tracks held keys so output waits for release."""
-    from pynput import keyboard
-
-    combo = set(keyboard.HotKey.parse(hotkey))
-    blocking = combo | {keyboard.Key.ctrl, keyboard.Key.alt, keyboard.Key.shift, keyboard.Key.cmd}
-    held = set()
-    fired = [False]
-
-    def refresh_gate():
-        if held & blocking:
-            app.keys_free.clear()
-        else:
-            app.keys_free.set()
-
-    def on_press(key):
-        held.add(listener.canonical(key))
-        refresh_gate()
-        if combo <= held and not fired[0]:
-            fired[0] = True
-            app.request("toggle" if mode == "toggle" else "start")
-
-    def on_release(key):
-        held.discard(listener.canonical(key))
-        if not combo <= held and fired[0]:
-            fired[0] = False
-            if mode == "hold":
-                app.request("stop")
-        refresh_gate()
-
-    listener = keyboard.Listener(on_press=on_press, on_release=on_release)
-    return listener
+    return Listeners(app, hotkey, mode)
 
 
 def make_engine(args):
@@ -261,13 +298,15 @@ def run_console(args, engine):
     from .output import Writer
 
     labels = {"listening": "● listening", "working": "… transcribing", "idle": "○ stopped"}
+    marks = {"text": "  +", "cmd": "  ›", "warn": "  !"}
     app = Dictation(args, engine, Writer(args.insert),
                     on_state=lambda s: print(labels[s]),
-                    on_text=lambda t: print("  +", t.replace("\n", "⏎")) if t else print("  − scratched"),
-                    on_error=lambda m: print("[!]", m))
+                    on_text=lambda kind, msg: print(marks.get(kind, " "), msg.replace("\n", "⏎")),
+                    on_error=lambda m: print("[!]", m),
+                    on_ui=lambda name: print("  ›", name))
     verb = "Press" if args.mode == "toggle" else "Hold"
     print(f"Ready. {verb} {args.hotkey} to dictate. Ctrl+C here to quit.")
-    print("Voice commands: 'new line', 'new paragraph', 'scratch that', 'press enter'")
+    print("Try: 'new paragraph', 'scratch that', 'select that', 'bold that', 'press enter'")
     listener = make_hotkey_listener(app, args.hotkey, args.mode)
     listener.start()
     try:
