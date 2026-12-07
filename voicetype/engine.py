@@ -1,9 +1,26 @@
 """Local Whisper transcription via faster-whisper. No network after the first model download."""
 
 import os
+import sys
 from pathlib import Path
 
 DEFAULT_MODELS_DIR = Path.home() / ".voicetype" / "models"
+
+
+def bundled_models_dir():
+    """Models shipped inside the Windows installer live in a "models" folder next to the app."""
+    if os.environ.get("VOICETYPE_BUNDLED_MODELS"):
+        return Path(os.environ["VOICETYPE_BUNDLED_MODELS"])
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "models"
+    return None
+
+
+def bundled_model(name):
+    base = bundled_models_dir()
+    if base and (base / name / "model.bin").is_file():
+        return base / name
+    return None
 
 
 class Engine:
@@ -28,15 +45,17 @@ class Engine:
     def _open(self, local_only):
         from faster_whisper import WhisperModel
 
+        shipped = bundled_model(self.model_name)
+        source = str(shipped) if shipped else self.model_name
         kwargs = dict(compute_type=self.compute_type, download_root=self.models_dir,
-                      local_files_only=local_only)
+                      local_files_only=local_only or bool(shipped))
         try:
-            return WhisperModel(self.model_name, device=self.device, **kwargs)
+            return WhisperModel(source, device=self.device, **kwargs)
         except Exception:
             if self.device != "auto":
                 raise
             # "auto" picks CUDA when it sees a GPU, which fails without cuDNN; CPU always works.
-            return WhisperModel(self.model_name, device="cpu", **kwargs)
+            return WhisperModel(source, device="cpu", **kwargs)
 
     def load(self, on_status=print):
         os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")

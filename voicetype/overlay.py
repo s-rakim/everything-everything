@@ -7,7 +7,7 @@ import sys
 import threading
 from collections import deque
 
-from PySide6 import QtCore, QtGui, QtNetwork, QtWidgets
+from PySide6 import QtCore, QtGui, QtNetwork, QtSvg, QtWidgets  # noqa: F401  (QtSvg: dropdown arrows)
 
 from . import config
 

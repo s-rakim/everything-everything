@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from . import config
+from . import __version__, config
 from .audio import BLOCK, SAMPLE_RATE, Endpointer, beep
 from .engine import DEFAULT_MODELS_DIR, Engine
 from .editor import Editor
@@ -44,6 +44,8 @@ def parse_args(argv=None, use_config=True):
     p.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
     p.add_argument("--download", action="store_true", help="download the model and exit")
     p.add_argument("--list-devices", action="store_true", help="list microphones and exit")
+    p.add_argument("--version", action="version", version=f"VoiceType {__version__}")
+    p.add_argument("--self-test", metavar="REPORT.json", help=argparse.SUPPRESS)
     if use_config:
         saved = config.load()
         p.set_defaults(**{k: saved[k] for k in config.ARG_KEYS if k in saved})
@@ -323,6 +325,10 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
     args = parse_args(argv)
+    if args.self_test:
+        from .selftest import run
+
+        sys.exit(run(args.self_test, args))
     if args.list_devices:
         for index, name in input_devices():
             print(f"{index:3}  {name}")

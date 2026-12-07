@@ -8,6 +8,14 @@ Speech recognition runs on your own computer (OpenAI's Whisper model via faster-
 
 ## Install
 
+### Windows: one click
+
+Download **VoiceType-Setup.exe** from the [latest release](https://github.com/s-rakim/everything-everything/releases/latest) and double-click it. No Python needed, no admin rights, and the speech model is already inside, so it works offline straight away.
+
+Windows may say "Windows protected your PC" the first time, because the installer isn't code-signed. Click **More info → Run anyway**.
+
+### Mac, Linux, or Windows from source
+
 You need Python 3.9 or newer ([python.org](https://www.python.org/downloads/); on Windows tick "Add python.exe to PATH" during setup).
 
 1. Download this repo (green **Code** button → **Download ZIP**) and unzip it, or `git clone` it.
@@ -147,6 +155,15 @@ voicetype --download --model medium.en
 pip install -e ".[dev]"
 pytest
 ```
+
+Building the Windows installer yourself (on Windows, with [Inno Setup](https://jrsoftware.org/isinfo.php) installed):
+
+```
+pip install -e ".[build]"
+python packaging/build.py
+```
+
+That gives `dist/VoiceType-Setup-<version>.exe`. The GitHub Actions workflow in `.github/workflows/windows.yml` does the same on every `v*` tag, installs the result, runs a self-test on the installed copy and attaches the installer to a release.
 
 The code is small. `voicetype/audio.py` splits mic audio into phrases at pauses, `engine.py` runs Whisper, `formatting.py` handles spacing, capitals and voice commands, `output.py` pastes into the focused window, `overlay.py` is the bar, settings and tray.
 
