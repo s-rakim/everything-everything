@@ -10,7 +10,7 @@ Speech recognition runs on your own computer (OpenAI's Whisper model via faster-
 
 ### Windows: one click
 
-Download **VoiceType-Setup.exe** from the [latest release](https://github.com/s-rakim/everything-everything/releases/latest) and double-click it. It's about 50 MB, needs no Python and no admin rights.
+Download **VoiceType-Setup.exe** from the [latest release](https://github.com/s-rakim/everything-everything/releases/latest) and double-click it. It's about 60 MB, needs no Python and no admin rights.
 
 The first time it opens, it downloads its speech model (about 480 MB, once, with a progress readout on the bar). From then on it works with no internet at all. Already had 0.2.0 installed? Installing over it keeps the model that came with it, so there's nothing to download.
 
@@ -164,7 +164,7 @@ Building the Windows installer yourself (on Windows, with [Inno Setup](https://j
 
 ```
 pip install -e ".[build]"
-python packaging/build.py                    # ~50 MB, model downloads on first run
+python packaging/build.py                    # ~60 MB, model downloads on first run
 python packaging/build.py --model small.en   # ~500 MB, model inside, offline from the start
 ```
 

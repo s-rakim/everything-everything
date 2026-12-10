@@ -2,7 +2,7 @@
 wraps it in VoiceType-Setup-<version>.exe.
 
     pip install -e ".[build]"
-    python packaging/build.py                    # ~50 MB installer; the app fetches its model on first run
+    python packaging/build.py                    # ~60 MB installer; the app fetches its model on first run
     python packaging/build.py --model small.en   # bundle the model too (~500 MB, offline from the start)
 
 Output: dist/VoiceType/ (the app) and, on Windows, dist/VoiceType-Setup-<version>.exe
