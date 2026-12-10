@@ -1,8 +1,10 @@
 import argparse
+import math
 import queue
 import sys
 import threading
 import time
+import traceback
 
 import numpy as np
 
@@ -12,6 +14,41 @@ from .engine import DEFAULT_MODELS_DIR, Engine
 from .editor import Editor
 
 DEFAULT_HOTKEY = "<ctrl>+<alt>+<space>"
+OLD_DEFAULT_THRESHOLD = 0.012  # 0.2.0 saved this into everyone's config; it was too deaf for quiet mics
+
+
+def log(msg):
+    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}", file=sys.stderr, flush=True)
+
+
+def log_error(where, exc):
+    log(f"[error] {where}: {type(exc).__name__}: {exc}\n{traceback.format_exc(limit=6)}")
+
+
+def level_for(rms):
+    """Mic loudness on a decibel scale for the meter: -55 dBFS reads empty, -15 dBFS full.
+    A linear scale made quiet laptop mics look dead even when they worked."""
+    if rms <= 1e-6:
+        return 0.0
+    return max(0.0, min(1.0, (20 * math.log10(rms) + 55) / 40))
+
+
+def privacy_hint():
+    if sys.platform == "win32":
+        return ("Windows may be blocking it: Settings › Privacy & security › Microphone › "
+                "turn on “Let desktop apps access your microphone”.")
+    if sys.platform == "darwin":
+        return "macOS may be blocking it: System Settings › Privacy & Security › Microphone."
+    return "Check your sound settings."
+
+
+def mic_silent_hint():
+    return f"Your mic is sending pure silence. Make sure it isn't muted. {privacy_hint()}"
+
+
+MIC_QUIET = ("Your mic is very quiet, so nothing counted as speech. Move closer, turn up its input "
+             "volume in your sound settings, or pick another mic in Settings.")
+MIC_NO_WORDS = "Heard sound but no words. Try again a bit closer to the mic."
 
 
 def parse_args(argv=None, use_config=True):
@@ -31,7 +68,8 @@ def parse_args(argv=None, use_config=True):
     p.add_argument("--insert", choices=["paste", "type"], default="paste",
                    help="paste works in Docs, Word, WhatsApp and handles accents; type simulates keystrokes")
     p.add_argument("--silence-ms", type=int, default=700, help="pause length that ends a phrase (default: %(default)s)")
-    p.add_argument("--threshold", type=float, default=0.012, help="mic level counted as speech; raise it in noisy rooms")
+    p.add_argument("--threshold", type=float, default=0.006,
+                   help="quietest mic level counted as speech; raise it if noise sets it off (default: %(default)s)")
     p.add_argument("--input-device", help="microphone index or name (see --list-devices)")
     p.add_argument("--prompt", help="words to bias spelling, e.g. names: 'Kowalski, Nguyen, Acme Corp'")
     p.add_argument("--spoken-punctuation", action="store_true",
@@ -48,6 +86,8 @@ def parse_args(argv=None, use_config=True):
     p.add_argument("--self-test", metavar="REPORT.json", help=argparse.SUPPRESS)
     if use_config:
         saved = config.load()
+        if saved.get("threshold") == OLD_DEFAULT_THRESHOLD:
+            saved.pop("threshold")
         p.set_defaults(**{k: saved[k] for k in config.ARG_KEYS if k in saved})
     return p.parse_args(argv)
 
@@ -113,8 +153,22 @@ class Dictation:
         self.keys_free = threading.Event()
         self.keys_free.set()
         self._last_level = 0.0
+        self._reset_stats()
         threading.Thread(target=self._worker, daemon=True).start()
         threading.Thread(target=self._control_loop, daemon=True).start()
+
+    def _reset_stats(self):
+        self._started = time.monotonic()
+        self._peak = 0.0
+        self._nonzero = False
+        self._phrases = 0
+        self._warned = False
+
+    def _warn(self, msg):
+        if not self._warned:
+            self._warned = True
+            log(f"[mic] {msg}")
+            self.on_text("warn", msg)
 
     def _ui(self, name):
         if name == "stop":
@@ -159,10 +213,16 @@ class Dictation:
             beep(880)
         self.editor.reset()
         self.endpointer = self._new_endpointer()
+        self._reset_stats()
         stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=BLOCK,
                                 device=resolve_device(self.args.input_device), callback=self._on_audio)
         stream.start()
         self.stream = stream
+        try:
+            mic = sd.query_devices(stream.device)["name"]
+        except Exception:
+            mic = "?"
+        log(f"[mic] listening on {mic!r} ({'chosen' if self.args.input_device else 'system default'})")
         self.on_state("listening")
 
     def stop(self):
@@ -173,8 +233,11 @@ class Dictation:
         stream.close()
         tail = self.endpointer.flush()
         if tail is not None:
+            self._phrases += 1
             self.jobs.put(tail)
         self.on_level(0.0)
+        if not self._phrases and time.monotonic() - self._started > 1.5:
+            self._explain_silence()
         if not self.args.no_beep:
             beep(520)
         self.on_state("working" if tail is not None or not self.jobs.empty() else "idle")
@@ -184,14 +247,29 @@ class Dictation:
         self.controls.put(None)
         self.jobs.put(None)
 
+    def _explain_silence(self):
+        log(f"[mic] session ended with no speech; peak rms {self._peak:.4f}, threshold {self.args.threshold}")
+        if not self._nonzero:
+            self._warn(mic_silent_hint())
+        elif self._peak < self.args.threshold:
+            self._warn(MIC_QUIET)
+        else:
+            self._warn(MIC_NO_WORDS)
+
     def _on_audio(self, indata, frames, time_info, status):
         mono = indata[:, 0]
+        rms = float(np.sqrt(np.mean(mono * mono))) if mono.size else 0.0
+        self._peak = max(self._peak, rms)
+        if not self._nonzero and mono.size and np.any(mono):
+            self._nonzero = True
         now = time.monotonic()
         if now - self._last_level > 0.05:
             self._last_level = now
-            rms = float(np.sqrt(np.mean(mono * mono)))
-            self.on_level(min(1.0, rms * 12))
+            self.on_level(level_for(rms))
+            if not self._nonzero and now - self._started > 2.0:
+                self._warn(mic_silent_hint())
         for utterance in self.endpointer.feed(mono):
+            self._phrases += 1
             self.jobs.put(utterance)
 
     def _worker(self):
@@ -201,9 +279,14 @@ class Dictation:
                 return
             self.on_state("working")
             try:
-                self.handle_text(self.engine.transcribe(audio))
+                raw = self.engine.transcribe(audio)
+                log(f"[heard] {len(audio) / SAMPLE_RATE:.1f}s of audio -> {len(raw)} characters")
+                self.handle_text(raw)
             except Exception as exc:
-                print(f"[error] {exc}", file=sys.stderr)
+                # Never fail silently: the bar is the only place most people will look.
+                log_error("transcribe/type", exc)
+                detail = " ".join(str(exc).split())[:160] or type(exc).__name__
+                self.on_text("warn", f"Couldn't write that: {detail}")
             if self.jobs.empty():
                 self.on_state("listening" if self.active else "idle")
 
@@ -223,7 +306,7 @@ def friendly_mic_error(exc):
     if "invalid" in low or "no default" in low or "device" in low:
         return "No microphone found. Plug one in or pick it in Settings."
     if "permission" in low or "denied" in low or "unanticipated host error" in low:
-        return "Microphone blocked. Allow mic access for Python in your system privacy settings."
+        return f"Microphone blocked. {privacy_hint()}"
     return f"Microphone problem: {msg}"
 
 

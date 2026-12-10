@@ -43,19 +43,27 @@ jobs:
             choco install innosetup -y --no-progress
           }
 
-      - name: Build app and installer (speech model included)
-        run: python packaging/build.py --model small.en
+      - name: Build app and installer
+        run: python packaging/build.py
 
       - name: Install it and check the installed copy works
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist\VoiceType-Setup-*.exe | Select-Object -First 1
-          "Installer: $($setup.Name)  $([math]::Round($setup.Length / 1MB)) MB"
+          "Installer: $($setup.Name)  $([math]::Round($setup.Length / 1MB, 1)) MB"
           Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -Wait
           $exe = "$env:LOCALAPPDATA\Programs\VoiceType\VoiceType.exe"
           if (-not (Test-Path $exe)) { throw "VoiceType.exe not found at $exe" }
+
+          # First run for a new user: the installed app fetches its own speech model.
+          $models = "$env:RUNNER_TEMP\vt-models"
+          $p = Start-Process $exe -ArgumentList "--download","--model","tiny.en","--models-dir","`"$models`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The installed app couldn't download a speech model (exit $($p.ExitCode))" }
+          "Downloaded: $([math]::Round((Get-ChildItem $models -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB"
+
+          # Then everything else, offline, using what it downloaded.
           $report = "$PWD\installed-selftest.json"
-          $p = Start-Process $exe -ArgumentList "--self-test", "`"$report`"" -Wait -PassThru
+          $p = Start-Process $exe -ArgumentList "--self-test","`"$report`"","--model","tiny.en","--models-dir","`"$models`"" -Wait -PassThru
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "Installed copy failed its self-test" }
 

@@ -56,6 +56,13 @@ def test_overlay_never_takes_focus_and_renders_every_state(qapp):
     assert "ALL CAPS" in o.hint.text()
     o.set_mode("none")
     assert "ALL CAPS" not in o.hint.text()
+    from voicetype.cli import mic_silent_hint
+
+    o.show_text("warn", mic_silent_hint())
+    assert o.note.text() == " ".join(mic_silent_hint().split())  # problems are never cut short
+    assert o.fade.interval() == 15000
+    o.show_text("text", "Hello again")
+    assert o.fade.interval() == 8000
 
 
 def test_commands_window_lists_and_filters(qapp):

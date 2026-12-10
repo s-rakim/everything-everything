@@ -2,9 +2,8 @@
 wraps it in VoiceType-Setup-<version>.exe.
 
     pip install -e ".[build]"
-    python packaging/build.py                    # bundles the small.en speech model
-    python packaging/build.py --model base.en    # smaller download, a bit less accurate
-    python packaging/build.py --no-model         # app downloads the model on first run
+    python packaging/build.py                    # ~50 MB installer; the app fetches its model on first run
+    python packaging/build.py --model small.en   # bundle the model too (~500 MB, offline from the start)
 
 Output: dist/VoiceType/ (the app) and, on Windows, dist/VoiceType-Setup-<version>.exe
 """
@@ -23,6 +22,18 @@ BUILD = ROOT / "build"
 DIST = ROOT / "dist"
 APP = DIST / "VoiceType"
 WIN = sys.platform == "win32"
+
+# Qt pieces PyInstaller drags in that a widgets-only app never loads.
+PRUNE = [
+    "**/opengl32sw.dll",                 # software OpenGL fallback, 20 MB; the bar is drawn without OpenGL
+    "**/PySide6/translations",           # Qt's own UI translations
+    "**/PySide6/Qt/translations",
+    "**/PySide6/qml",
+    "**/*Qt6Quick*", "**/*Qt6Qml*", "**/*Qt6Pdf*", "**/*Qt6VirtualKeyboard*",
+    "**/plugins/imageformats/*qpdf*",
+    "**/plugins/platforminputcontexts/*virtualkeyboard*",
+]
+SPEECH_FILES = ["config.json", "model.bin", "tokenizer.json", "vocabulary.*", "preprocessor_config.json"]
 MAC = sys.platform == "darwin"
 
 sys.path.insert(0, str(ROOT))
@@ -89,6 +100,8 @@ def pyinstaller(icon):
         "--exclude-module", "cryptography",
         "--exclude-module", "scipy",
         "--exclude-module", "piper",
+        "--exclude-module", "av",            # only decodes audio files; we feed raw mic samples (saves ~19 MB)
+        "--exclude-module", "hf_xet",        # optional download accelerator; plain HTTPS works fine (saves ~11 MB)
     ]
     if WIN or MAC:
         args += ["--windowed", "--icon", str(icon)]
@@ -117,8 +130,26 @@ def write_version_file():
     return path
 
 
-def bundle_model(name, source=None):
-    target = APP / "models" / name
+def folder_mb(path):
+    return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file() and not f.is_symlink()) / 1e6
+
+
+def prune(app):
+    saved = 0.0
+    for pattern in PRUNE:
+        for path in list(app.glob(pattern)):
+            if not path.exists():
+                continue
+            if path.is_dir():
+                saved += folder_mb(path)
+                shutil.rmtree(path)
+            else:
+                saved += path.stat().st_size / 1e6
+                path.unlink()
+    return saved
+
+
+def fetch_model(name, target, source=None):
     if (target / "model.bin").is_file():
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -127,9 +158,7 @@ def bundle_model(name, source=None):
     else:
         from huggingface_hub import snapshot_download
 
-        snapshot_download(f"Systran/faster-whisper-{name}", local_dir=target,
-                          allow_patterns=["config.json", "model.bin", "tokenizer.json", "vocabulary.*",
-                                          "preprocessor_config.json"])
+        snapshot_download(f"Systran/faster-whisper-{name}", local_dir=target, allow_patterns=SPEECH_FILES)
     return target
 
 
@@ -153,26 +182,35 @@ def installer(icon, model):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="small.en", help="speech model to bundle (default: %(default)s)")
-    ap.add_argument("--model-from", help="copy the model from this folder instead of downloading it")
-    ap.add_argument("--no-model", action="store_true", help="don't bundle a model")
+    ap.add_argument("--model", help="bundle this speech model so it works offline from the very first run "
+                                     "(the installer grows by the model's size)")
+    ap.add_argument("--model-from", help="copy the bundled model from this folder instead of downloading it")
+    ap.add_argument("--test-model", default="tiny.en",
+                    help="model used only to check the build works when none is bundled (default: %(default)s)")
     ap.add_argument("--no-installer", action="store_true", help="skip the Windows installer")
     a = ap.parse_args()
 
     step(f"Building VoiceType {__version__}")
     icon = make_icon()
     pyinstaller(icon)
+    step("Trimming parts of Qt the app never loads")
+    print(f"  removed {prune(APP):.0f} MB; app folder is now {folder_mb(APP):.0f} MB")
 
-    model = None if a.no_model else a.model
+    model = a.model
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     if model:
         step(f"Bundling the '{model}' speech model so it works offline from the first run")
-        print(f"  {bundle_model(model, a.model_from)}")
+        print(f"  {fetch_model(model, APP / 'models' / model, a.model_from)}")
+    else:
+        # Nothing bundled: borrow a small model for the self-test only, kept outside the app.
+        test_dir = BUILD / "testmodels"
+        fetch_model(a.test_model, test_dir / a.test_model)
+        env["VOICETYPE_BUNDLED_MODELS"] = str(test_dir)
 
     step("Checking the built app works")
     exe = APP / ("VoiceType.exe" if WIN else "VoiceType")
     report = BUILD / "selftest.json"
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
-    cmd = [str(exe), "--self-test", str(report)] + (["--model", model] if model else ["--model", "tiny.en"])
+    cmd = [str(exe), "--self-test", str(report), "--model", model or a.test_model]
     code = subprocess.run(cmd, env=env, timeout=600).returncode
     print(report.read_text() if report.exists() else "(no report written)")
     if code != 0 and not os.environ.get("VOICETYPE_ALLOW_SELFTEST_FAIL"):

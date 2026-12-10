@@ -5,11 +5,12 @@ import getpass
 import math
 import sys
 import threading
+import time
 from collections import deque
 
 from PySide6 import QtCore, QtGui, QtNetwork, QtSvg, QtWidgets  # noqa: F401  (QtSvg: dropdown arrows)
 
-from . import config
+from . import __version__, config
 
 COLORS = {
     "loading": "#8A8A96",
@@ -343,10 +344,12 @@ class Overlay(QtWidgets.QWidget):
         if kind == "text":
             shown = "“" + metrics.elidedText(flat, QtCore.Qt.ElideLeft, self.WIDTH - 60) + "”"
             color = TEXT.name()
+        elif kind == "cmd":
+            shown = "› " + metrics.elidedText(flat, QtCore.Qt.ElideRight, self.WIDTH - 60)
+            color = PRIMARY
         else:
-            shown = ("› " if kind == "cmd" else "") + metrics.elidedText(flat, QtCore.Qt.ElideRight, self.WIDTH - 60)
-            color = PRIMARY if kind == "cmd" else COLORS["error"]
-        self._set_note(shown, color, fade=True)
+            shown, color = flat, COLORS["error"]  # problems are shown in full, wrapped
+        self._set_note(shown, color, fade=15000 if kind == "warn" else True)
 
     def set_mode(self, mode):
         self.text_mode = None if mode == "none" else mode
@@ -357,7 +360,7 @@ class Overlay(QtWidgets.QWidget):
         self.note.setText(text)
         self.note.setVisible(True)
         if fade:
-            self.fade.start()
+            self.fade.start(fade if fade is not True else 8000)
         else:
             self.fade.stop()
         self.adjustSize()
@@ -725,6 +728,10 @@ class Controller(QtCore.QObject):
                     e = make_engine(a)
                     e.load(on_status=lambda m: self.bridge.state.emit("loading", m))
                     self.engine = e
+                from .engine import bundled_model
+
+                print(f"[engine] model {e.model_name} ({bundled_model(e.model_name) or e.models_dir}) "
+                      f"on {e.active_device}, {e.compute_type}", file=sys.stderr)
 
                 from .output import Writer
 
@@ -738,7 +745,9 @@ class Controller(QtCore.QObject):
                 self.listener.start()
                 self.bridge.state.emit("idle", "")
             except Exception as exc:
-                print(f"[error] {exc}", file=sys.stderr)
+                import traceback
+
+                print(f"[error] startup: {exc}\n{traceback.format_exc(limit=6)}", file=sys.stderr)
                 self.bridge.state.emit("error", str(exc)[:300])
 
     def toggle(self):
@@ -779,12 +788,38 @@ def _single_instance(qt, on_ping):
     return server
 
 
+LOG_PATH = config.HOME / "voicetype.log"
+
+
 def _log_to_file_if_no_console():
-    if sys.stdout is None or sys.stderr is None:
-        config.HOME.mkdir(parents=True, exist_ok=True)
-        log = open(config.HOME / "voicetype.log", "a", encoding="utf-8", buffering=1)
-        sys.stdout = sys.stdout or log
-        sys.stderr = sys.stderr or log
+    """The installed app has no console, so problems go to ~/.voicetype/voicetype.log."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    config.HOME.mkdir(parents=True, exist_ok=True)
+    try:
+        if LOG_PATH.stat().st_size > 1_000_000:
+            LOG_PATH.replace(LOG_PATH.with_suffix(".old.log"))
+    except OSError:
+        pass
+    log = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stdout or log
+    sys.stderr = sys.stderr or log
+    try:
+        import faulthandler
+
+        faulthandler.enable(log)  # a hard crash in a native library still leaves a trace
+    except Exception:
+        pass
+    import platform
+
+    print(f"\n==== VoiceType {__version__} started {time.strftime('%Y-%m-%d %H:%M:%S')} on "
+          f"{platform.platform()} ====", file=log)
+
+
+def open_log():
+    config.HOME.mkdir(parents=True, exist_ok=True)
+    LOG_PATH.touch(exist_ok=True)
+    QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(LOG_PATH)))
 
 
 def run_overlay(args, engine):
@@ -817,6 +852,7 @@ def run_overlay(args, engine):
         menu.addAction("Show / hide bar", lambda: overlay.setVisible(not overlay.isVisible()))
         menu.addAction("Settings…", lambda: open_settings())
         menu.addAction("Voice commands…", lambda: show_commands())
+        menu.addAction("Open log file", open_log)
         menu.addSeparator()
         menu.addAction("Quit VoiceType", qt.quit)
         tray.setContextMenu(menu)

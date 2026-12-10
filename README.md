@@ -10,7 +10,9 @@ Speech recognition runs on your own computer (OpenAI's Whisper model via faster-
 
 ### Windows: one click
 
-Download **VoiceType-Setup.exe** from the [latest release](https://github.com/s-rakim/everything-everything/releases/latest) and double-click it. No Python needed, no admin rights, and the speech model is already inside, so it works offline straight away.
+Download **VoiceType-Setup.exe** from the [latest release](https://github.com/s-rakim/everything-everything/releases/latest) and double-click it. It's about 50 MB, needs no Python and no admin rights.
+
+The first time it opens, it downloads its speech model (about 480 MB, once, with a progress readout on the bar). From then on it works with no internet at all. Already had 0.2.0 installed? Installing over it keeps the model that came with it, so there's nothing to download.
 
 Windows may say "Windows protected your PC" the first time, because the installer isn't code-signed. Click **More info → Run anyway**.
 
@@ -124,7 +126,7 @@ Click the sliders icon on the bar. You can change:
 
 **Mac:** it needs two permissions. *Microphone* and *Accessibility* (the second lets it press keys for you). Go to System Settings → Privacy & Security, turn both on for VoiceType (or for Python / Terminal), then reopen it. The default shortcut uses Control+Option+Space, which macOS sometimes takes for switching keyboard languages. If nothing happens, pick another shortcut in Settings.
 
-**Windows:** it can't type into programs that were started "as administrator" unless VoiceType is too. Everything else is fine.
+**Windows:** if the bar listens but nothing gets typed, look at the bar itself: it now says what went wrong. "Your mic is sending pure silence" means Windows is blocking it. Go to Settings → Privacy & security → Microphone and turn on *Let desktop apps access your microphone*. VoiceType also can't type into programs started "as administrator" unless it runs as administrator too.
 
 **Linux:** needs `libportaudio2` and `xclip` (`sudo apt install libportaudio2 xclip`). Works on X11. On Wayland, global shortcuts and typing into other apps are restricted, so log in with the "Xorg" session.
 
@@ -132,9 +134,11 @@ Click the sliders icon on the bar. You can change:
 
 **It types in the wrong place:** text goes wherever your cursor is when each phrase finishes. Click where you want it before you start talking.
 
-**Picks up background noise:** raise `--threshold` (default 0.012) a bit, e.g. `--threshold 0.03`.
+**Picks up background noise:** raise `--threshold` (default 0.006) a bit, e.g. `--threshold 0.02`.
 
-Logs are in `~/.voicetype/voicetype.log`.
+**NVIDIA graphics card:** VoiceType only uses the GPU if NVIDIA's CUDA 12 and cuDNN 9 libraries are installed, otherwise it runs on the CPU, which is plenty fast for dictation.
+
+**Still stuck?** Right-click the tray icon → *Open log file*. It's at `%USERPROFILE%\.voicetype\voicetype.log` on Windows and `~/.voicetype/voicetype.log` elsewhere. It records errors and which mic was used, never what you said.
 
 ## Command line
 
@@ -160,10 +164,11 @@ Building the Windows installer yourself (on Windows, with [Inno Setup](https://j
 
 ```
 pip install -e ".[build]"
-python packaging/build.py
+python packaging/build.py                    # ~50 MB, model downloads on first run
+python packaging/build.py --model small.en   # ~500 MB, model inside, offline from the start
 ```
 
-That gives `dist/VoiceType-Setup-<version>.exe`. The GitHub Actions workflow in `.github/workflows/windows.yml` does the same on every `v*` tag, installs the result, runs a self-test on the installed copy and attaches the installer to a release.
+That gives `dist/VoiceType-Setup-<version>.exe`. The GitHub Actions workflow in `.github/workflows/windows.yml` does the same on every `v*` tag, installs the result, has the installed copy download a model the way a new user's would, runs a self-test on it and attaches the installer to a release.
 
 The code is small. `voicetype/audio.py` splits mic audio into phrases at pauses, `engine.py` runs Whisper, `formatting.py` handles spacing, capitals and voice commands, `output.py` pastes into the focused window, `overlay.py` is the bar, settings and tray.
 
