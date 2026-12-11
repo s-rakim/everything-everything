@@ -67,8 +67,14 @@ class PadActivity : Activity() {
             addView(sent, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
+        box.setOnFocusChangeListener { _, has -> Log.i(TAG, "focus: $has") }
         setContentView(page)
         box.requestFocus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        Log.i(TAG, "window: $hasFocus")
     }
 }
 

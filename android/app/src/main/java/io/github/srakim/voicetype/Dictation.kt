@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.Log
 import android.speech.SpeechRecognizer
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
@@ -186,6 +187,7 @@ object Dictation : Listener.Events {
     }
 
     override fun onTrouble(message: String) {
+        Log.w(LOG_TAG, "recogniser: $message")
         set(State.ERROR, message)
         say("warn", message)
     }
@@ -213,7 +215,9 @@ object Dictation : Listener.Events {
             if (res.optString("action") == "control") {
                 control(res.optString("control"), res)
             } else {
-                val why = if (TypingService.instance == null) "Typing is off. Turn it on in VoiceType." else "Tap a text box first, then talk."
+                val off = TypingService.instance == null
+                Log.i(LOG_TAG, if (off) "no typing service" else "no text box has the cursor")
+                val why = if (off) "Typing is off. Turn it on in VoiceType." else "Tap a text box first, then talk."
                 say("warn", "$why Heard “$phrase”")
             }
             return
@@ -253,6 +257,7 @@ object Dictation : Listener.Events {
                 return
             }
         }
+        Log.i(LOG_TAG, "${res.optString("action")} ${if (ok) "done" else "refused"} in ${node.packageName}")
         val fb = res.optJSONObject("feedback")
         if (!ok) {
             say("warn", "This app didn't let VoiceType change its text.")

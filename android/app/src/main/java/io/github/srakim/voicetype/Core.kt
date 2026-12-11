@@ -1,5 +1,8 @@
 package io.github.srakim.voicetype
 
+/** Tag for the few lines VoiceType writes to the system log. They say what happened, never what you said. */
+internal const val LOG_TAG = "VoiceType"
+
 /** The Rust text engine (android/core). Both calls take and return JSON. */
 object Core {
     init {

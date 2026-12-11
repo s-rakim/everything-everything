@@ -5,6 +5,9 @@ if they'd been heard (the bubble service isn't exported: only VoiceType itself, 
 running as root like here, can do that). A small chat app stands in for WhatsApp, and
 its text box reports every change to the log, which is how the checks read it.
 
+CI emulators are slow, so every step waits for the thing it needs (the typing service
+connected, the bubble on screen, the chat box focused) rather than for a fixed time.
+
     python3 android/ci/emulator_test.py --apk app-release.apk --pad testpad-debug.apk --out shots
 """
 
@@ -59,13 +62,18 @@ def check(name, ok, detail=""):
         raise Failed(f"{name}: {detail}")
 
 
+def log(tag):
+    """Everything logged under this tag so far, oldest first."""
+    return adb("logcat", "-d", "-v", "raw", "-s", f"{tag}:I", check=False).splitlines()
+
+
 def pad_log():
-    """What the chat app has reported, oldest first: ('box', text) and ('sent', text)."""
+    """What the chat app has reported: ('box', text), ('sent', text), ('focus', ...), ('window', ...)."""
     out = []
-    for line in adb("logcat", "-d", "-v", "raw", "-s", "VTPad:I").splitlines():
-        for kind in ("box", "sent"):
-            if line.startswith(f"{kind}: ") or line == f"{kind}:":
-                out.append((kind, line[len(kind) + 2:].replace("\\n", "\n")))
+    for line in log("VTPad"):
+        kind, sep, rest = line.partition(":")
+        if sep and kind in ("box", "sent", "focus", "window"):
+            out.append((kind, rest[1:].replace("\\n", "\n") if rest.startswith(" ") else rest))
     return out
 
 
@@ -74,21 +82,47 @@ def box_text():
     return boxes[-1] if boxes else None
 
 
+def said(text):
+    return any(line.strip() == text for line in log("VoiceType"))
+
+
 def say(phrase):
     """Hand VoiceType a phrase as if the recogniser had just heard it."""
     sh(f"am start-foreground-service -n {PKG}/.BubbleService --es say {shlex.quote(phrase)}")
 
 
-def say_and_expect(phrase, expected, what):
-    say(phrase)
-    try:
-        wait(lambda: box_text() == expected, 15, f"{expected!r} in the text box")
-    finally:
-        check(what, box_text() == expected, f"said {phrase!r}, the box holds {box_text()!r}")
+def say_and_expect(phrase, expected, what, tries=1):
+    for attempt in range(tries):
+        before = log("VoiceType").count("no text box has the cursor")
+        say(phrase)
+        try:
+            wait(lambda: box_text() == expected or log("VoiceType").count("no text box has the cursor") > before,
+                 20, f"{expected!r} in the text box")
+        except Failed:
+            break
+        if box_text() == expected or attempt == tries - 1:
+            break
+        print("    (the chat box didn't have the cursor yet, trying again)", flush=True)
+        time.sleep(3)
+    check(what, box_text() == expected, f"said {phrase!r}, the box holds {box_text()!r}")
 
 
 def bubble(action):
     sh(f"am start-foreground-service -n {PKG}/.BubbleService --es do {action}")
+
+
+def resumed():
+    lines = sh("dumpsys activity activities", check=False).splitlines()
+    return " ".join(line.strip() for line in lines if "ResumedActivity" in line)
+
+
+def start_activity(component, what):
+    print(f"    {sh(f'am start -W -n {component}').strip().replace(chr(10), ' | ')}", flush=True)
+    try:
+        wait(lambda: component in resumed(), 30, what)
+    except Failed:
+        print(f"    resumed now: {resumed()}")
+        raise
 
 
 def main():
@@ -109,6 +143,8 @@ def main():
         time.sleep(2)
         adb("wait-for-device")
         wait(lambda: sh("id -u", check=False).strip() == "0", 60, "adb to run as root")
+        adb("logcat", "-G", "16M", check=False)
+        adb("logcat", "-c", check=False)
         print(f"Android {sh('getprop ro.build.version.release').strip()}, "
               f"{sh('wm size').strip().split(': ')[-1]}", flush=True)
 
@@ -118,40 +154,44 @@ def main():
         sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
         sh(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.TypingService")
         sh("settings put secure accessibility_enabled 1")
-        wait(lambda: "TypingService" in sh("dumpsys accessibility", check=False), 30, "typing to switch on")
+        wait(lambda: said("typing service connected"), 60, "VoiceType's typing service to connect")
+        check("Typing switches on", True)
 
         print("Home screen", flush=True)
-        sh(f"am start -W -n {PKG}/.MainActivity")
-        time.sleep(4)
+        start_activity(f"{PKG}/.MainActivity", "VoiceType's home screen")
+        time.sleep(4)  # its page draws in a WebView
         shot("1-home")
+        check("VoiceType's home screen opens", PKG + "/.MainActivity" in resumed())
 
         print("The bubble, over a chat app", flush=True)
         sh(f"am start-foreground-service -n {PKG}/.BubbleService")
-        time.sleep(2)
-        sh(f"am start -W -n {PAD}/.PadActivity")
+        wait(lambda: said("bubble shown"), 30, "the bubble")
+        start_activity(f"{PAD}/.PadActivity", "the chat app")
+        wait(lambda: ("focus", "true") in pad_log() and ("window", "true") in pad_log(), 30,
+             "the chat box to get the cursor")
         time.sleep(3)
-        adb("logcat", "-c")
         shot("2-bubble")
 
-        say_and_expect("hello from the emulator", "Hello from the emulator", "Dictating types into the chat box")
+        say_and_expect("hello from the emulator", "Hello from the emulator", "Dictating types into the chat box",
+                       tries=3)
         time.sleep(1)
         shot("3-typed")
 
         say_and_expect("scratch that", "", "\"Scratch that\" takes it back out")
         say_and_expect("is it working question mark", "Is it working?", "Spoken punctuation")
         say("send it")
-        wait(lambda: ("sent", "Is it working?") in pad_log(), 15, "the message to be sent")
+        wait(lambda: ("sent", "Is it working?") in pad_log(), 20, "the message to be sent")
         check("\"Send it\" presses Send", box_text() == "", f"box holds {box_text()!r} afterwards")
         time.sleep(1)
         shot("4-sent")
 
         print("The control panel", flush=True)
         bubble("panel")
-        time.sleep(2)
+        time.sleep(3)
         shot("5-panel")
 
         bubble("start")  # no recogniser on the emulator image, so this shows the bubble's error state
-        time.sleep(3)
+        time.sleep(4)
         shot("6-start")
         ok = True
     except Exception as exc:
@@ -162,10 +202,13 @@ def main():
             pass
     finally:
         try:
-            log = adb("logcat", "-d", "-v", "time", check=False)
-            (OUT / "logcat.txt").write_text(log, encoding="utf-8")
-            mine = [line for line in log.splitlines() if "voicetype" in line.lower() or "VTPad" in line]
-            print("\nFrom the log:\n  " + "\n  ".join(mine[-60:]))
+            full = adb("logcat", "-d", "-v", "time", check=False)
+            (OUT / "logcat.txt").write_text(full, encoding="utf-8")
+            print("\nVoiceType's log:\n  " + "\n  ".join(log("VoiceType")[-40:]))
+            print("Chat app's log:\n  " + "\n  ".join(log("VTPad")[-20:]))
+            crashes = adb("logcat", "-d", "-b", "crash", check=False).strip()
+            if crashes:
+                print("Crashes:\n" + crashes[-4000:])
         except Exception as err:
             print(f"(couldn't read the log: {err})")
         (OUT / "emulator.json").write_text(json.dumps({"ok": ok, "checks": results}, indent=2), encoding="utf-8")

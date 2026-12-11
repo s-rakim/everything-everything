@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -30,6 +31,7 @@ class TypingService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
+        Log.i(LOG_TAG, "typing service connected")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

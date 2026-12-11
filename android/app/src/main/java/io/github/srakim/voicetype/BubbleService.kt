@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -265,6 +266,7 @@ class BubbleService : Service() {
         lp.x = edgeX(lp.width)
         if (Build.VERSION.SDK_INT >= 31) lp.alpha = 1f
         wm.addView(f, lp)
+        Log.i(LOG_TAG, "bubble shown")
         w.loadUrl("file:///android_asset/ui/blob.html")
         frame = f
         web = w
