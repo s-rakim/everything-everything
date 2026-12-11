@@ -60,7 +60,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        edgeToEdge()
 
         web = WebView(this)
         web.setBackgroundColor(Color.TRANSPARENT)
@@ -90,6 +89,7 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(root)
+        edgeToEdge() // after setContentView: before it the window has no decor, and its insets controller throws
 
         val section = intent.getStringExtra("section")
         web.loadUrl("file:///android_asset/ui/home.html" + if (section != null) "?section=$section" else "")
