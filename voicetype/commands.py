@@ -238,6 +238,14 @@ def parse(raw, mac=None):
         return Command("ui", "help")
     if fm(r"(?:press |open |show )settings"):
         return Command("ui", "settings")
+    if fm(r"(?:open|show|edit) (?:my |the )?(?:personal )?(?:dictionary|vocabulary|word list)"):
+        return Command("ui", "dictionary")
+    if m := fm(r"add (.+?) to (?:my |the )?(?:personal )?(?:dictionary|vocabulary|word list)"):
+        if m.group(1) in ("that", "this", "it", "the selection", "selection"):
+            return Command("dict_add")
+        # keep the spelling and capitals Whisper heard ("add McAllister to my dictionary")
+        orig = re.search(r"(?i)\badd\s+(.+?)\s+to\s+(?:my\s+|the\s+)?(?:personal\s+)?(?:dictionary|vocabulary|word\s+list)", raw)
+        return Command("dict_add", orig.group(1).strip(" ,.\"'“”") if orig else m.group(1))
     if m := fm(r"spell(?: out)? (.+)"):
         return Command("spell", spell(m.group(1)))
     if m := fm(r"(uppercase|upper case|capitali[sz]e|lowercase|lower case|all caps) ((?:[\w']+ ?){1,4})"):
@@ -310,6 +318,8 @@ HELP = [
         ("press word · excel · powerpoint · outlook · notepad", "opens the app"),
         ("open bbc dot co dot uk", "opens any website"),
         ("press settings  ·  press help", "VoiceType settings / this list"),
+        ("add that to my dictionary", "saves the word you've selected, so it's spelled your way from now on"),
+        ("add McAllister to my dictionary  ·  open dictionary", "adds a word / shows your dictionary"),
         ("stop listening", "turns dictation off"),
     ]),
 ]

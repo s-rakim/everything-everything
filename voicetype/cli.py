@@ -77,6 +77,8 @@ def parse_args(argv=None, use_config=True):
     p.add_argument("--no-commands", action="store_true",
                    help="turn off voice commands ('new line', 'scratch that', 'press enter', 'select that'...)")
     p.add_argument("--no-beep", action="store_true")
+    p.add_argument("--live-preview", action=argparse.BooleanOptionalAction, default=True,
+                   help="show the words on the bar while you're still talking (default: on)")
     p.add_argument("--no-ui", action="store_true", help="console only, no floating bar")
     p.add_argument("--offline", action="store_true", help="never touch the network (fails if the model is missing)")
     p.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
@@ -133,8 +135,11 @@ class Dictation:
     """
 
     def __init__(self, args, engine, writer, on_state=None, on_level=None, on_text=None,
-                 on_error=None, on_ui=None):
+                 on_error=None, on_ui=None, dictionary=None):
+        from .dictionary import shared
+
         self.args = args
+        self.dictionary = dictionary or shared()
         self.engine = engine
         self.writer = writer
         self.on_state = on_state or _noop
@@ -143,7 +148,8 @@ class Dictation:
         self.on_error = on_error or _noop
         self.on_ui = on_ui or _noop
         self.editor = Editor(writer, commands=not args.no_commands,
-                             spoken_punct=args.spoken_punctuation, on_ui=self._ui)
+                             spoken_punct=args.spoken_punctuation, on_ui=self._ui,
+                             dictionary=self.dictionary)
         self.endpointer = self._new_endpointer()
         self.jobs = queue.Queue()
         self.controls = queue.Queue()
@@ -153,6 +159,9 @@ class Dictation:
         self.keys_free = threading.Event()
         self.keys_free.set()
         self._last_level = 0.0
+        self._preview_at = 0.0
+        self._preview_gap = 1.0
+        self._preview_len = 0
         self._reset_stats()
         threading.Thread(target=self._worker, daemon=True).start()
         threading.Thread(target=self._control_loop, daemon=True).start()
@@ -163,6 +172,7 @@ class Dictation:
         self._nonzero = False
         self._phrases = 0
         self._warned = False
+        self._preview_len = 0
 
     def _warn(self, msg):
         if not self._warned:
@@ -272,13 +282,44 @@ class Dictation:
             self._phrases += 1
             self.jobs.put(utterance)
 
+    def _maybe_preview(self):
+        """While you're mid-sentence, show a rough transcript on the bar. Only runs when
+        nothing else is waiting, and backs off on slower computers."""
+        if not (self.active and getattr(self.args, "live_preview", False)):
+            return
+        preview = getattr(self.engine, "preview", None)
+        if preview is None or time.monotonic() - self._preview_at < self._preview_gap:
+            return
+        audio = self.endpointer.snapshot()
+        if audio is None or len(audio) < 0.6 * SAMPLE_RATE or len(audio) == self._preview_len:
+            return
+        self._preview_len = len(audio)
+        started = time.monotonic()
+        try:
+            self.engine.hotwords = self.dictionary.hints()
+            text = preview(audio).strip()
+        except Exception as exc:
+            log_error("preview", exc)
+            self._preview_gap = 60.0
+            return
+        took = time.monotonic() - started
+        self._preview_at = time.monotonic()
+        self._preview_gap = max(0.8, 1.5 * took)
+        if text and self.active and self.jobs.empty():
+            self.on_text("partial", self.dictionary.apply(text))
+
     def _worker(self):
         while True:
-            audio = self.jobs.get()
+            try:
+                audio = self.jobs.get(timeout=0.25)
+            except queue.Empty:
+                self._maybe_preview()
+                continue
             if audio is None:
                 return
             self.on_state("working")
             try:
+                self.engine.hotwords = self.dictionary.hints()
                 raw = self.engine.transcribe(audio)
                 log(f"[heard] {len(audio) / SAMPLE_RATE:.1f}s of audio -> {len(raw)} characters")
                 self.handle_text(raw)
@@ -294,7 +335,7 @@ class Dictation:
         if not raw.strip():
             return None
         self.keys_free.wait(timeout=10)
-        feedback = self.editor.handle(raw)
+        feedback = self.editor.handle(self.dictionary.apply(raw))
         if feedback:
             self.on_text(*feedback)
         return feedback

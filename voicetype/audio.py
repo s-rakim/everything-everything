@@ -57,6 +57,13 @@ class Endpointer:
             return [audio] if audio is not None else []
         return []
 
+    def snapshot(self):
+        """The phrase so far while someone is still talking (for the live preview), else None."""
+        if not self._speaking:
+            return None
+        blocks = list(self._buf)  # the audio thread keeps appending; a copy is enough
+        return np.concatenate(blocks) if blocks else None
+
     def flush(self):
         """Return whatever is buffered (used when recording stops)."""
         if not self._speaking:

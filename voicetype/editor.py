@@ -41,8 +41,10 @@ def _transform(text, how):
 class Editor:
     MAX_REACH = 4000  # arrow presses; beyond this it's slow and risky
 
-    def __init__(self, writer, commands=True, spoken_punct=False, on_ui=None, system=None, mac=None):
+    def __init__(self, writer, commands=True, spoken_punct=False, on_ui=None, system=None, mac=None,
+                 dictionary=None):
         self.w = writer
+        self.dictionary = dictionary
         self.commands = commands
         self.spoken_punct = spoken_punct
         self.on_ui = on_ui or (lambda *_: None)
@@ -327,7 +329,10 @@ class Editor:
         if a == "ui":
             self.on_ui(c.arg)
             return ("cmd", {"settings": "Opening settings", "help": "Showing voice commands",
+                            "dictionary": "Opening your dictionary",
                             "stop": "Stopped listening"}.get(c.arg, c.arg))
+        if a == "dict_add":
+            return self.add_to_dictionary(c.arg)
         return None
 
     def scratch(self, count=1):
@@ -360,6 +365,24 @@ class Editor:
                 self.w.tap("backspace")
                 return ("cmd", f"Removed “{picked.strip()}”")
         return ("warn", "Nothing to scratch yet.")
+
+    def add_to_dictionary(self, word=None):
+        """"add Kowalski to my dictionary", or select a word anywhere and say "add that to my dictionary"."""
+        if self.dictionary is None:
+            return ("warn", "The dictionary isn't available here.")
+        if not word:
+            span = self.sel or self.recent
+            word = self.doc[span[0]:span[1]] if span and self.doc else self.w.copy_selection()
+        word = (word or "").strip()
+        if not word:
+            return ("warn", "Select the word or name first, then say “add that to my dictionary”.")
+        if len(word.split()) > 4 or len(word) > 60:
+            return ("warn", "That's a lot for one entry. Select just the word or name, then say it again.")
+        added = self.dictionary.add_word(word)
+        if not added:
+            return ("warn", "Couldn't add that one.")
+        self.on_ui("dictionary-changed")
+        return ("cmd", f"Added “{added}” to your dictionary")
 
     def restore(self):
         if not self.scratched:

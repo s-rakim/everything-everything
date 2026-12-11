@@ -99,6 +99,7 @@ class Engine:
         self.prompt = prompt
         self.model = None
         self.active_device = None
+        self.hotwords = None  # personal dictionary words, as a hint
 
     def is_downloaded(self):
         try:
@@ -194,6 +195,7 @@ class Engine:
             vad_filter=not quick,
             condition_on_previous_text=False,
             initial_prompt=self.prompt,
+            hotwords=self.hotwords or None,
         )
         parts = []
         for seg in segments:
@@ -204,11 +206,18 @@ class Engine:
         return " ".join(p for p in parts if p)
 
     def transcribe(self, audio):
+        return self._safely(audio, quick=False)
+
+    def preview(self, audio):
+        """Fast, rougher pass over a phrase that's still being spoken, for the live text on the bar."""
+        return self._safely(audio, quick=True)
+
+    def _safely(self, audio, quick):
         try:
-            return self._run(audio)
+            return self._run(audio, quick)
         except RuntimeError as exc:
             if self.active_device != "cuda":
                 raise
             print(f"[gpu] {exc}; switching to the CPU", file=sys.stderr)
             self._use_cpu()
-            return self._run(audio)
+            return self._run(audio, quick)

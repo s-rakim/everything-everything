@@ -37,7 +37,7 @@ The installer downloads the speech model once (about 480 MB). After that you can
 
 1. Click into the place you want to write: a Google Doc, a Word document, a WhatsApp chat.
 2. Press **Ctrl+Alt+Space** (the bar turns red and starts listening).
-3. Talk normally. Every time you pause, that phrase gets written in.
+3. Talk normally. Your words show up on the bar as you speak, and every time you pause, that phrase gets written in.
 4. Press **Ctrl+Alt+Space** again to stop.
 
 The little bar at the top of the screen shows what's going on. It never takes focus away from your document, so you can leave it there. Drag it anywhere you like, or hide it with **–**. It keeps running in the system tray and the shortcut still works.
@@ -111,6 +111,18 @@ Selecting works on what you've dictated since you started talking. VoiceType doe
 | "open bbc dot co dot uk" | any website |
 | "press word" · "excel" · "powerpoint" · "outlook" · "notepad" · "whatsapp" | opens the app |
 | "press settings" · "press help" · "stop listening" | VoiceType itself |
+| "add that to my dictionary" · "add McAllister to my dictionary" · "open dictionary" | your dictionary (below) |
+
+### Your dictionary
+
+Names, brands and jargon trip up any speech engine. Teach VoiceType yours once and it gets them right everywhere after that. Open it from the tray icon, from Settings → *Personal dictionary…*, or by saying "open dictionary".
+
+- **Words**: things you want spelled your way, like *McAllister*, *Kubernetes*, *iPhone*. VoiceType listens out for them, and anything with unusual capitals is always written exactly as you saved it.
+- **Swaps**: "when it hears this, type that". Use it for a name it keeps mishearing ("cooper netties" → *Kubernetes*) or for shortcuts ("my email" → your full address).
+
+![dictionary](docs/dictionary.png)
+
+Quickest way to add a word: fix it once by hand, select it, and say **"add that to my dictionary"**. Everything stays on your computer, in `~/.voicetype/config.json`.
 
 ### Settings
 
@@ -121,6 +133,7 @@ Click the sliders icon on the bar. You can change:
 - **Language**: English plus about 90 others, or detect automatically
 - **Accuracy**: Fast, Balanced, Accurate (default), Best. Bigger models are more accurate but slower on older PCs.
 - **How text goes in**: paste (default, works almost everywhere) or type key by key, for the odd app that blocks pasting
+- **Show my words while I'm still talking**: the live preview on the bar. On by default; it backs off by itself on slow computers, and you can switch it off if typing starts to lag
 
 ## If something doesn't work
 

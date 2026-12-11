@@ -49,7 +49,8 @@ def run(out_path, args):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6 import QtWidgets
 
-        from .overlay import CommandsDialog, Overlay, SettingsDialog
+        from .dictionary import Dictionary
+        from .overlay import CommandsDialog, DictionaryDialog, Overlay, SettingsDialog
 
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         bar = Overlay("Ctrl+Alt+Space")
@@ -58,6 +59,7 @@ def run(out_path, args):
             assert not bar.grab().isNull()
         SettingsDialog(args).grab()
         CommandsDialog().grab()
+        DictionaryDialog(Dictionary(words=["Kowalski"])).grab()
         app.processEvents()
         return {"qt_platform": app.platformName()}
 

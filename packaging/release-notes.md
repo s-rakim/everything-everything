@@ -2,7 +2,7 @@
 
 Get **VoiceType-Setup** from *Assets* below (about 60 MB). Double-click it, tick the options you want, done. No Python, no admin rights.
 
-The first time VoiceType opens it downloads its speech model, about 480 MB, once. The bar shows the progress. After that it never needs the internet again. If you installed 0.2.0 before, install this one over it and the model you already have gets reused.
+The first time VoiceType opens it downloads its speech model, about 480 MB, once. The bar shows the progress. After that it never needs the internet again. Installing over an earlier version keeps the model you already have, so there's nothing to download.
 
 Windows 10 or 11, 64-bit.
 
@@ -12,13 +12,17 @@ Windows may show **"Windows protected your PC"**. That's because the installer i
 
 Then click into Google Docs, Word, Notepad or WhatsApp, press **Ctrl+Alt+Space** and talk. Say "press help" to see every voice command.
 
-## What changed in 0.2.1
+## What's new in 0.3.0
 
-- **Fixed: talking typed nothing on some PCs.** On computers with an NVIDIA graphics card, VoiceType tried to use the GPU without the libraries it needs, and every phrase failed without a word on screen. It now checks first, uses the CPU otherwise, and switches over by itself if the GPU fails mid-sentence.
-- **Problems show up on the bar** instead of failing quietly: a muted or blocked mic (with the exact Windows setting to change), a mic too quiet to hear, or any error while writing.
-- **Quieter mics work.** The level that counts as speech is lower, and the meter now moves for soft voices too.
-- **Installer is 9 times smaller**, 59 MB instead of 536 MB. The model downloads on first run instead of being packed inside.
-- Tray menu has *Open log file*, for when you need to see what happened.
+- **Your own dictionary.** Teach it names, brands and jargon once (McAllister, Kubernetes, iPhone) and they come out right everywhere. Add *swaps* too: "when it hears this, type that", for a name it keeps mishearing or "my email" → your full address. Fastest way in: select a word anywhere and say "add that to my dictionary". Tray icon → *Personal dictionary…* to edit.
+- **See your words as you talk.** The bar shows what it's hearing while you're still mid-sentence, then types it in when you pause. It slows itself down on older computers, and Settings has a switch to turn it off.
+- Still 100% offline. Nothing you say leaves your computer.
+
+## Fixed in 0.2.1
+
+- Talking typed nothing on PCs with an NVIDIA graphics card. It now uses the CPU unless the GPU libraries are really there.
+- Problems show on the bar instead of failing quietly (blocked or muted mic, mic too quiet, errors).
+- Quieter mics work, and the installer went from 536 MB to about 60 MB.
 
 ## What's in it
 

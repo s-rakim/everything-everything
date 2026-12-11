@@ -341,6 +341,11 @@ class Overlay(QtWidgets.QWidget):
         self.dictated = True
         metrics = QtGui.QFontMetrics(self.note.font())
         flat = " ".join(text.split())
+        if kind == "partial":
+            # words so far, while you're still talking: newest words stay visible
+            self._set_note(metrics.elidedText(flat, QtCore.Qt.ElideLeft, self.WIDTH - 60) + " …",
+                           MUTED.name(), fade=4000)
+            return
         if kind == "text":
             shown = "“" + metrics.elidedText(flat, QtCore.Qt.ElideLeft, self.WIDTH - 60) + "”"
             color = TEXT.name()
@@ -441,6 +446,22 @@ QPushButton:hover {{ background: #2E2E38; }}
 QPushButton[primary="true"] {{ background: {PRIMARY}; border-color: {PRIMARY}; color: white; font-weight: 600; }}
 QPushButton[primary="true"]:hover {{ background: #8299FF; }}
 QPushButton[danger="true"] {{ color: #FF7A85; border-color: transparent; background: transparent; }}
+QListWidget, QTableWidget {{
+    background: #1E1E26; color: #EDEDF2; border: 1px solid #2B2B35; border-radius: 8px;
+    font-size: 13px; gridline-color: #2B2B35; outline: none;
+}}
+QListWidget::item, QTableWidget::item {{ padding: 5px 8px; }}
+QListWidget::item:selected, QTableWidget::item:selected {{ background: #2F3A66; color: #FFFFFF; }}
+QHeaderView::section {{
+    background: #1E1E26; color: #9A9AA8; border: none; border-bottom: 1px solid #2B2B35;
+    padding: 6px 8px; font-size: 12px;
+}}
+QTabWidget::pane {{ border: none; }}
+QTabBar::tab {{
+    background: transparent; color: #9A9AA8; padding: 7px 14px; font-size: 13px;
+    border-bottom: 2px solid transparent;
+}}
+QTabBar::tab:selected {{ color: #EDEDF2; border-bottom-color: {PRIMARY}; }}
 QFrame#card {{ background: #1E1E26; border: 1px solid #2B2B35; border-radius: 10px; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: #3A3A46; border-radius: 4px; min-height: 30px; }}
@@ -523,6 +544,12 @@ class SettingsDialog(QtWidgets.QDialog):
         self.beep.setChecked(not args.no_beep)
         self.punct = QtWidgets.QCheckBox("Treat everyday words like “comma”, “period”, “dash” as punctuation")
         self.punct.setChecked(args.spoken_punctuation)
+        self.live = QtWidgets.QCheckBox("Show my words on the bar while I'm still talking")
+        self.live.setToolTip("Turn off on a slow computer if typing starts to lag behind you")
+        self.live.setChecked(getattr(args, "live_preview", True))
+        dict_btn = QtWidgets.QPushButton("Personal dictionary…")
+        dict_btn.setToolTip("Names and words you want spelled your way")
+        dict_btn.clicked.connect(lambda: show_dictionary(self))
 
         form = QtWidgets.QFormLayout()
         form.setLabelAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
@@ -537,6 +564,8 @@ class SettingsDialog(QtWidgets.QDialog):
         form.addRow("Put text in by", self.insert)
         form.addRow("", self.beep)
         form.addRow("", self.punct)
+        form.addRow("", self.live)
+        form.addRow("Spelling", dict_btn)
 
         card = QtWidgets.QFrame(objectName="card")
         card_l = QtWidgets.QVBoxLayout(card)
@@ -625,6 +654,7 @@ class SettingsDialog(QtWidgets.QDialog):
             insert=self.insert.currentData(),
             no_beep=not self.beep.isChecked(),
             spoken_punctuation=self.punct.isChecked(),
+            live_preview=self.live.isChecked(),
         )
 
 
@@ -685,6 +715,144 @@ class CommandsDialog(QtWidgets.QDialog):
 
 
 _open_commands = []
+
+
+class DictionaryDialog(QtWidgets.QDialog):
+    """Words to spell your way, and "when you hear this, type that" swaps."""
+
+    def __init__(self, dictionary, parent=None):
+        super().__init__(parent)
+        self.dictionary = dictionary
+        self.setWindowTitle("VoiceType dictionary")
+        self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint)
+        self.setStyleSheet(_dialog_style())
+        self.resize(560, 560)
+
+        heading = QtWidgets.QLabel("Your dictionary")
+        heading.setProperty("heading", True)
+        sub = QtWidgets.QLabel("Teach VoiceType the names, brands and jargon you use. Tip: select a word in any "
+                               "app and say “add that to my dictionary”.")
+        sub.setProperty("muted", True)
+        sub.setWordWrap(True)
+
+        # words
+        words_page = QtWidgets.QWidget()
+        wl = QtWidgets.QVBoxLayout(words_page)
+        wl.setContentsMargins(0, 10, 0, 0)
+        w_hint = QtWidgets.QLabel("VoiceType listens out for these and spells them exactly like this.")
+        w_hint.setProperty("muted", True)
+        w_hint.setWordWrap(True)
+        self.word_input = QtWidgets.QLineEdit(placeholderText="Add a word or name, e.g. McAllister, Kubernetes")
+        self.word_input.returnPressed.connect(self._add_word)
+        add = QtWidgets.QPushButton("Add")
+        add.clicked.connect(self._add_word)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.word_input, 1)
+        row.addWidget(add)
+        self.word_list = QtWidgets.QListWidget()
+        self.word_list.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
+        for w in dictionary.words:
+            self.word_list.addItem(w)
+        remove_w = QtWidgets.QPushButton("Remove selected")
+        remove_w.clicked.connect(lambda: [self.word_list.takeItem(self.word_list.row(i))
+                                          for i in self.word_list.selectedItems()])
+        wl.addWidget(w_hint)
+        wl.addLayout(row)
+        wl.addWidget(self.word_list, 1)
+        wl.addWidget(remove_w, 0, QtCore.Qt.AlignLeft)
+
+        # swaps
+        swaps_page = QtWidgets.QWidget()
+        sl = QtWidgets.QVBoxLayout(swaps_page)
+        sl.setContentsMargins(0, 10, 0, 0)
+        s_hint = QtWidgets.QLabel("When VoiceType hears the words on the left, it types the right side instead. "
+                                  "Good for a name it keeps getting wrong, or “my email” → your address.")
+        s_hint.setProperty("muted", True)
+        s_hint.setWordWrap(True)
+        self.swaps = QtWidgets.QTableWidget(0, 2)
+        self.swaps.setHorizontalHeaderLabels(["When it hears", "Type this"])
+        self.swaps.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
+        self.swaps.verticalHeader().setVisible(False)
+        for heard, typed in dictionary.swaps:
+            self._add_swap(heard, typed)
+        add_s = QtWidgets.QPushButton("Add a swap")
+        add_s.clicked.connect(lambda: self._add_swap("", "", edit=True))
+        remove_s = QtWidgets.QPushButton("Remove selected")
+        remove_s.clicked.connect(lambda: [self.swaps.removeRow(r) for r in
+                                          sorted({i.row() for i in self.swaps.selectedIndexes()}, reverse=True)])
+        s_buttons = QtWidgets.QHBoxLayout()
+        s_buttons.addWidget(add_s)
+        s_buttons.addWidget(remove_s)
+        s_buttons.addStretch(1)
+        sl.addWidget(s_hint)
+        sl.addWidget(self.swaps, 1)
+        sl.addLayout(s_buttons)
+
+        self.tabs = QtWidgets.QTabWidget()
+        self.tabs.addTab(words_page, "Words")
+        self.tabs.addTab(swaps_page, "Swaps")
+
+        cancel = QtWidgets.QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        save = QtWidgets.QPushButton("Save")
+        save.setProperty("primary", True)
+        save.clicked.connect(self._save)
+        buttons = QtWidgets.QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+
+        root = QtWidgets.QVBoxLayout(self)
+        root.setContentsMargins(22, 20, 22, 18)
+        root.setSpacing(10)
+        root.addWidget(heading)
+        root.addWidget(sub)
+        root.addWidget(self.tabs, 1)
+        root.addLayout(buttons)
+
+    def _add_word(self):
+        word = " ".join(self.word_input.text().split())
+        if word and not self.word_list.findItems(word, QtCore.Qt.MatchFixedString):
+            self.word_list.addItem(word)
+        self.word_input.clear()
+
+    def _add_swap(self, heard, typed, edit=False):
+        r = self.swaps.rowCount()
+        self.swaps.insertRow(r)
+        self.swaps.setItem(r, 0, QtWidgets.QTableWidgetItem(heard))
+        self.swaps.setItem(r, 1, QtWidgets.QTableWidgetItem(typed))
+        if edit:
+            self.swaps.setCurrentCell(r, 0)
+            self.swaps.editItem(self.swaps.item(r, 0))
+
+    def entries(self):
+        words = [self.word_list.item(i).text() for i in range(self.word_list.count())]
+        swaps = []
+        for r in range(self.swaps.rowCount()):
+            cells = [self.swaps.item(r, c) for c in (0, 1)]
+            swaps.append(tuple(c.text() if c else "" for c in cells))
+        return words, swaps
+
+    def _save(self):
+        self._add_word()  # something typed but not added yet still counts
+        self.dictionary.set(*self.entries())
+        self.dictionary.save()
+        self.accept()
+
+
+_open_dictionary = []
+
+
+def show_dictionary(parent=None):
+    if _open_dictionary and _open_dictionary[0].isVisible():
+        _open_dictionary[0].raise_()
+        _open_dictionary[0].activateWindow()
+        return
+    from .dictionary import shared
+
+    dlg = DictionaryDialog(shared(), parent)
+    _open_dictionary[:] = [dlg]
+    dlg.show()
 
 
 def show_commands(parent=None):
@@ -852,6 +1020,7 @@ def run_overlay(args, engine):
         menu.addAction("Show / hide bar", lambda: overlay.setVisible(not overlay.isVisible()))
         menu.addAction("Settings…", lambda: open_settings())
         menu.addAction("Voice commands…", lambda: show_commands())
+        menu.addAction("Personal dictionary…", lambda: show_dictionary())
         menu.addAction("Open log file", open_log)
         menu.addSeparator()
         menu.addAction("Quit VoiceType", qt.quit)
@@ -877,6 +1046,8 @@ def run_overlay(args, engine):
             QtCore.QTimer.singleShot(0, open_settings)
         elif name == "help":
             show_commands()
+        elif name == "dictionary":
+            show_dictionary()
         elif name.startswith("mode:"):
             overlay.set_mode(name.split(":", 1)[1])
 

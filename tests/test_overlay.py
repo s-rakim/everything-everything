@@ -87,3 +87,36 @@ def test_settings_dialog_maps_choices_to_models(qapp):
     assert v["model"] == "base" and v["language"] == "fr"
     d.language.setCurrentIndex(d.language.findData("auto"))
     assert d.values()["language"] is None and d.values()["model"] == "base"
+
+
+def test_dictionary_window_round_trip(qapp):
+    from voicetype.dictionary import Dictionary
+    from voicetype.overlay import DictionaryDialog
+
+    d = Dictionary(words=["Kowalski"], swaps=[("my email", "jo@example.com")])
+    dlg = DictionaryDialog(d)
+    assert not dlg.grab().isNull()
+    dlg.word_input.setText("McAllister")
+    dlg._add_word()
+    dlg._add_swap("cooper netties", "Kubernetes")
+    words, swaps = dlg.entries()
+    assert words == ["Kowalski", "McAllister"]
+    assert ("cooper netties", "Kubernetes") in swaps
+    dlg._save()
+    assert d.apply("ask cooper netties") == "ask Kubernetes"
+    assert Dictionary.load().words == ["Kowalski", "McAllister"]
+
+
+def test_live_words_and_settings_toggle(qapp):
+    from voicetype.cli import parse_args
+    from voicetype.overlay import Overlay, SettingsDialog
+
+    o = Overlay("Ctrl+Alt+Space")
+    o.set_state("listening")
+    o.show_text("partial", "so this is what I'm saying right")
+    assert o.note.text().endswith("…") and "saying right" in o.note.text()
+    args = parse_args([], use_config=False)
+    assert args.live_preview is True
+    dlg = SettingsDialog(args)
+    dlg.live.setChecked(False)
+    assert dlg.values()["live_preview"] is False

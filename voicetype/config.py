@@ -8,7 +8,7 @@ HOME = Path.home() / ".voicetype"
 CONFIG_PATH = Path(os.environ.get("VOICETYPE_CONFIG", HOME / "config.json"))
 
 ARG_KEYS = ["hotkey", "mode", "model", "language", "input_device", "insert",
-            "spoken_punctuation", "no_beep", "silence_ms", "threshold", "prompt"]
+            "spoken_punctuation", "no_beep", "silence_ms", "threshold", "prompt", "live_preview"]
 
 
 def load():
