@@ -82,9 +82,17 @@ jobs:
         run: |
           version=$(python -c "import voicetype; print(voicetype.__version__)")
           tag="v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/VoiceType-Setup-*.exe --clobber
-          else
-            gh release create "$tag" dist/VoiceType-Setup-*.exe --target "$GITHUB_SHA" \
-              --title "VoiceType $version" --notes-file packaging/release-notes.md
-          fi
+          # GitHub's API sometimes answers 500 for a moment; try a few times before giving up.
+          for attempt in 1 2 3; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              # exists (or a draft left by a failed attempt): upload, then make sure it's published
+              gh release upload "$tag" dist/VoiceType-Setup-*.exe --clobber &&
+                gh release edit "$tag" --draft=false >/dev/null && exit 0
+            else
+              gh release create "$tag" dist/VoiceType-Setup-*.exe --target "$GITHUB_SHA" \
+                --title "VoiceType $version" --notes-file packaging/release-notes.md && exit 0
+            fi
+            echo "Publishing didn't go through (attempt $attempt of 3), trying again in 30 seconds"
+            sleep 30
+          done
+          exit 1
