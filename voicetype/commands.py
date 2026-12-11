@@ -234,6 +234,8 @@ def parse(raw, mac=None):
         return Command("raw", " " * n) if n else None
     if fm(r"stop (?:listening|dictation|dictating|recording)"):
         return Command("ui", "stop")
+    if fm(r"pause (?:listening|dictation|dictating|recording)"):
+        return Command("ui", "pause")
     if fm(r"(?:press |open |show )(?:help|learn|the commands|commands|voice commands)|what can i say"):
         return Command("ui", "help")
     if fm(r"(?:press |open |show )settings"):
@@ -320,6 +322,7 @@ HELP = [
         ("press settings  ·  press help", "VoiceType settings / this list"),
         ("add that to my dictionary", "saves the word you've selected, so it's spelled your way from now on"),
         ("add McAllister to my dictionary  ·  open dictionary", "adds a word / shows your dictionary"),
+        ("pause listening", "pauses; press Resume or the shortcut to carry on where you left off"),
         ("stop listening", "turns dictation off"),
     ]),
 ]

@@ -1,0 +1,63 @@
+package io.github.srakim.voicetype
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
+import android.content.Intent
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+
+/**
+ * The part of Android that lets VoiceType type into other apps. It doesn't watch
+ * anything: it's only asked, when a phrase arrives, which text box has the cursor.
+ */
+class TypingService : AccessibilityService() {
+
+    companion object {
+        @Volatile
+        var instance: TypingService? = null
+            private set
+
+        fun isEnabled(context: Context): Boolean {
+            val am = context.getSystemService(AccessibilityManager::class.java) ?: return false
+            return am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+                val si = it.resolveInfo.serviceInfo
+                si.packageName == context.packageName && si.name == TypingService::class.java.name
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
+    }
+
+    /** The text box with the cursor: in the window that has the keyboard first, then anywhere. */
+    fun focusedInput(): AccessibilityNodeInfo? {
+        val all = runCatching { windows }.getOrDefault(emptyList())
+        val roots = buildList {
+            all.firstOrNull { it.isFocused }?.root?.let { add(it) }
+            rootInActiveWindow?.let { add(it) }
+            all.forEach { w -> w.root?.let { add(it) } }
+        }
+        for (root in roots) {
+            val node = runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull() ?: continue
+            if (node.isEditable) return node
+        }
+        return null
+    }
+}

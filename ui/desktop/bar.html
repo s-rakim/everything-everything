@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>VoiceType</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="bar.css" />
+  </head>
+  <body>
+    <main class="bar" id="bar" data-state="loading">
+      <div class="row" data-tauri-drag-region>
+        <div class="orb" id="orb" data-tauri-drag-region>
+          <span class="halo"></span>
+          <span class="ripple"></span>
+          <span class="core"></span>
+          <span class="ring"></span>
+          <span class="glyph" id="glyph"></span>
+        </div>
+        <div class="status" data-tauri-drag-region>
+          <div class="title" data-tauri-drag-region>
+            <span id="title" data-tauri-drag-region>Getting ready…</span>
+            <span class="badge" id="badge" hidden></span>
+          </div>
+          <div class="hint" id="hint" data-tauri-drag-region></div>
+        </div>
+        <div class="controls">
+          <button class="btn primary" id="main" disabled></button>
+          <button class="btn" id="stop" hidden></button>
+          <span class="sep"></span>
+          <button class="icon-btn" id="settings" title="Settings"></button>
+          <button class="icon-btn" id="hide" title="Hide the bar (VoiceType keeps running in the tray)"></button>
+        </div>
+      </div>
+      <div class="note" id="note" hidden></div>
+    </main>
+    <script src="bar.js"></script>
+  </body>
+</html>

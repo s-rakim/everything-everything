@@ -20,7 +20,7 @@ def test_worker_types_into_document():
     engine = FakeEngine(["Dear team,", "New paragraph.", "the draft is attached.", "Oops wrong.", "Scratch that."])
     writer = TextBox()
     states, texts = [], []
-    d = Dictation(args, engine, writer, on_state=states.append,
+    d = Dictation(args, engine, writer, on_state=lambda session, busy: states.append((session, busy)),
                   on_text=lambda kind, msg: texts.append((kind, msg)))
     for _ in range(5):
         d.jobs.put(np.zeros(16000, dtype=np.float32))
@@ -30,7 +30,7 @@ def test_worker_types_into_document():
         time.sleep(0.02)
     time.sleep(0.1)
     assert writer.text == "Dear team,\n\nThe draft is attached."
-    assert "working" in states and states[-1] == "idle"
+    assert ("idle", True) in states and states[-1] == ("idle", False)
     assert texts[-1][0] == "cmd"
 
 
@@ -106,3 +106,72 @@ def test_old_saved_threshold_is_replaced(tmp_path, monkeypatch):
     assert args.threshold == 0.006 and args.model == "base.en"
     path.write_text(json.dumps({"threshold": 0.02}))
     assert parse_args([]).threshold == 0.02
+
+
+class Recorder:
+    """A Dictation whose mic is a recording, with everything it reports kept in order."""
+
+    def __init__(self, tmp_path, monkeypatch, replies):
+        import wave
+
+        path = tmp_path / "voice.wav"
+        t = np.arange(16000) / 16000
+        voice = (0.2 * np.sin(2 * np.pi * 220 * t) * 32767).astype(np.int16)
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(voice.tobytes())
+        monkeypatch.setenv("VOICETYPE_FAKE_MIC", str(path))
+        self.states, self.texts = [], []
+        self.box = TextBox()
+        self.engine = FakeEngine(replies)
+        self.d = Dictation(parse_args(["--no-beep", "--silence-ms", "300"], use_config=False), self.engine,
+                           self.box, on_state=lambda s, busy: self.states.append((s, busy)),
+                           on_text=lambda kind, msg: self.texts.append((kind, msg)))
+
+    def do(self, action, until):
+        self.d.request(action)
+        _wait_until(lambda: self.states and until(self.states[-1]))
+        assert until(self.states[-1]), (action, self.states[-6:])
+
+
+def test_pause_keeps_the_session_and_resume_carries_on(tmp_path, monkeypatch):
+    r = Recorder(tmp_path, monkeypatch, ["Dear team.", "the draft is attached.", "Scratch that."])
+    r.do("start", lambda s: s[0] == "listening")
+    _wait_until(lambda: r.box.text == "Dear team.")
+    r.do("pause", lambda s: s == ("paused", False))
+    assert r.d.paused and not r.d.active
+    r.do("toggle", lambda s: s[0] == "listening")          # the shortcut resumes a paused session
+    _wait_until(lambda: "attached" in r.box.text)
+    assert r.box.text == "Dear team. The draft is attached."  # capitals carry on: same session
+    r.do("pause", lambda s: s == ("paused", False))
+    r.do("resume", lambda s: s[0] == "listening")
+    _wait_until(lambda: r.texts and r.texts[-1][0] == "cmd")
+    assert r.box.text == "Dear team."                      # "scratch that" still knows the last phrase
+    r.do("stop", lambda s: s == ("idle", False))
+    r.d.close()
+
+
+def test_stop_while_paused_ends_the_session(tmp_path, monkeypatch):
+    r = Recorder(tmp_path, monkeypatch, ["Hello."])
+    r.do("start", lambda s: s[0] == "listening")
+    r.do("pause", lambda s: s[0] == "paused")
+    r.do("stop", lambda s: s == ("idle", False))
+    assert not r.d.paused
+    r.do("toggle", lambda s: s[0] == "listening")          # from idle the shortcut starts afresh
+    r.do("toggle", lambda s: s[0] == "idle")
+    r.d.close()
+
+
+def test_clicks_on_the_bar_keep_the_session():
+    d, _ = _dictation()
+    d.own_windows = ((100, 50, 400, 60),)
+    assert d.is_own_window(150, 70) and not d.is_own_window(99, 70) and not d.is_own_window(150, 111)
+
+
+def test_pause_listening_is_a_voice_command():
+    from voicetype.commands import parse
+
+    assert parse("Pause listening.").arg == "pause"
+    assert parse("stop dictation").arg == "stop"

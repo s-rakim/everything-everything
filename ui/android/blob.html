@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>VoiceType bubble</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="blob.css" />
+  </head>
+  <body>
+    <div id="stage" class="stage" data-state="idle" data-side="left">
+      <button id="blob" class="blob" aria-label="VoiceType. Tap for controls. Hold to start or pause.">
+        <span class="halo"></span>
+        <span class="ripple"></span>
+        <span class="ripple late"></span>
+        <svg id="shape" viewBox="0 0 84 84" aria-hidden="true">
+          <defs>
+            <radialGradient id="g-idle" cx="34%" cy="27%" r="80%">
+              <stop offset="0" stop-color="#ffffff" /><stop offset=".3" stop-color="#cbd9ec" />
+              <stop offset=".74" stop-color="#6489bd" /><stop offset="1" stop-color="#3a5785" />
+            </radialGradient>
+            <radialGradient id="g-listening" cx="34%" cy="27%" r="80%">
+              <stop offset="0" stop-color="#f2f7ff" /><stop offset=".28" stop-color="#8fb5ee" />
+              <stop offset=".72" stop-color="#3f76cc" /><stop offset="1" stop-color="#2b5598" />
+            </radialGradient>
+            <radialGradient id="g-paused" cx="34%" cy="27%" r="80%">
+              <stop offset="0" stop-color="#ffffff" /><stop offset=".3" stop-color="#d6dee9" />
+              <stop offset=".74" stop-color="#9aa8bc" /><stop offset="1" stop-color="#77869c" />
+            </radialGradient>
+            <radialGradient id="g-error" cx="34%" cy="27%" r="80%">
+              <stop offset="0" stop-color="#fff6f5" /><stop offset=".3" stop-color="#f2b3af" />
+              <stop offset=".74" stop-color="#d9534f" /><stop offset="1" stop-color="#a93a36" />
+            </radialGradient>
+          </defs>
+          <path id="body" fill="url(#g-idle)" stroke="rgba(255,255,255,.4)" stroke-width="1" />
+        </svg>
+        <span id="glyph" class="glyph"></span>
+      </button>
+      <div class="side">
+        <div id="chip" class="chip" role="status" aria-live="polite" hidden></div>
+        <section id="panel" class="panel" aria-label="VoiceType controls" hidden>
+          <header>
+            <span class="dot"></span>
+            <div class="titles">
+              <b id="title">Ready</b>
+              <small id="hint">Tap Start, then talk</small>
+            </div>
+          </header>
+          <p id="heard" class="heard" hidden></p>
+          <div class="actions">
+            <button id="main" class="btn primary"></button>
+            <button id="stop" class="btn" hidden></button>
+          </div>
+          <nav class="tools">
+            <button id="cmds" class="tool"></button>
+            <button id="opts" class="tool"></button>
+            <button id="hide" class="tool"></button>
+          </nav>
+        </section>
+      </div>
+    </div>
+    <script src="blob.js"></script>
+  </body>
+</html>

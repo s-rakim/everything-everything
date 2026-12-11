@@ -1,5 +1,8 @@
 """Microphone capture and silence-based utterance splitting."""
 
+import threading
+import time
+import wave
 from collections import deque
 
 import numpy as np
@@ -89,4 +92,49 @@ def beep(freq, ms=80):
         sd.play(tone, SAMPLE_RATE)
         sd.wait()
     except Exception:
+        pass
+
+
+def read_wav(path):
+    """16 kHz mono 16-bit WAV -> float32 samples."""
+    with wave.open(str(path)) as w:
+        if w.getframerate() != SAMPLE_RATE or w.getnchannels() != 1 or w.getsampwidth() != 2:
+            raise ValueError(f"{path}: needs 16 kHz mono 16-bit audio")
+        return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+
+
+class FakeMic:
+    """Stands in for the microphone in tests and on build machines (VOICETYPE_FAKE_MIC=file.wav):
+    plays the recording once in real time, then sends silence until it's stopped."""
+
+    def __init__(self, path, callback):
+        self.audio = read_wav(path)
+        self.callback = callback
+        self.name = f"test recording ({path})"
+        self._halt = threading.Event()
+        self._thread = None
+
+    def start(self):
+        self._thread = threading.Thread(target=self._play, daemon=True)
+        self._thread.start()
+
+    def _play(self):
+        started, sent, pos = time.monotonic(), 0, 0
+        while not self._halt.is_set():
+            block = self.audio[pos:pos + BLOCK]
+            pos += BLOCK
+            if block.size < BLOCK:
+                block = np.pad(block, (0, BLOCK - block.size))
+            self.callback(block.reshape(-1, 1), BLOCK, None, None)
+            sent += 1
+            wait = started + sent * BLOCK / SAMPLE_RATE - time.monotonic()
+            if wait > 0:
+                self._halt.wait(wait)
+
+    def stop(self):
+        self._halt.set()
+        if self._thread and self._thread is not threading.current_thread():
+            self._thread.join(timeout=1)
+
+    def close(self):
         pass

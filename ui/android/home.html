@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>VoiceType</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="home.css" />
+  </head>
+  <body>
+    <main>
+      <header class="hero">
+        <div id="logo" class="logo"></div>
+        <div>
+          <h1>VoiceType</h1>
+          <p>Talk, and it types in any app. Works offline.</p>
+        </div>
+      </header>
+
+      <section class="card" id="setup">
+        <h2>Get set up</h2>
+        <ol id="steps" class="steps"></ol>
+      </section>
+
+      <section class="card launch" id="launch">
+        <button id="bubble" class="btn primary big"></button>
+        <p id="bubble-hint" class="muted"></p>
+      </section>
+
+      <section class="card" id="settings">
+        <h2>Settings</h2>
+        <label class="row">
+          <span class="label"><b>Language</b><small>What you'll be speaking</small></span>
+          <select id="lang"></select>
+        </label>
+        <label class="row">
+          <span class="label"><b>Say punctuation</b><small>“comma”, “period”, “question mark”, “new line”</small></span>
+          <input type="checkbox" class="switch" id="punct" />
+        </label>
+        <label class="row">
+          <span class="label"><b>Voice commands</b><small>“scratch that”, “send it”, “select all”…</small></span>
+          <input type="checkbox" class="switch" id="cmds-on" />
+        </label>
+        <label class="row">
+          <span class="label"><b>Vibrate</b><small>A small buzz when you start, pause or stop</small></span>
+          <input type="checkbox" class="switch" id="haptics" />
+        </label>
+      </section>
+
+      <section class="card" id="dictionary">
+        <h2>Personal dictionary</h2>
+        <p class="muted">Names and words spelled your way, and phrases that turn into something longer.</p>
+        <h3>Words</h3>
+        <div id="words" class="chips"></div>
+        <form id="add-word" class="add">
+          <input id="word" placeholder="A name, like McAllister" autocomplete="off" autocapitalize="off" />
+          <button class="btn">Add</button>
+        </form>
+        <h3>Swaps</h3>
+        <p class="muted">Say the phrase on the left and VoiceType types the text on the right.</p>
+        <div id="swaps" class="swaps"></div>
+        <form id="add-swap" class="add">
+          <input id="heard" placeholder="my email" autocomplete="off" autocapitalize="off" />
+          <input id="typed" placeholder="sam@example.com" autocomplete="off" autocapitalize="off" />
+          <button class="btn">Add</button>
+        </form>
+      </section>
+
+      <section class="card" id="commands">
+        <h2>Voice commands</h2>
+        <p class="muted">Say one on its own, with a short pause before it.</p>
+        <input id="find" type="search" placeholder="Search, like “select” or “send”" autocomplete="off" />
+        <div id="cmd-list"></div>
+      </section>
+
+      <section class="card quiet" id="privacy">
+        <h2>Stays on your phone</h2>
+        <p>
+          VoiceType has no internet permission, so it can't send your voice or your words anywhere. Speech is turned into
+          text by your phone's own recogniser, and VoiceType only reads the text box you're dictating into.
+        </p>
+      </section>
+      <footer id="version"></footer>
+    </main>
+    <script src="home.js"></script>
+  </body>
+</html>

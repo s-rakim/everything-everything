@@ -1,31 +1,25 @@
 ## Download
 
-Get **VoiceType-Setup** from *Assets* below (about 60 MB). Double-click it, tick the options you want, done. No Python, no admin rights.
+**Windows:** get **VoiceType-Setup** from *Assets* below (about 50 MB). Double-click it, tick the options you want, done. No Python, no admin rights. Windows 10 or 11, 64-bit.
 
-The first time VoiceType opens it downloads its speech model, about 480 MB, once. The bar shows the progress. After that it never needs the internet again. Installing over an earlier version keeps the model you already have, so there's nothing to download.
+**Android:** get **VoiceType-x.y.z.apk** on your phone (about 5 MB), open it and allow your browser to install it. Then open VoiceType and follow its *Get set up* list. Android 8 or newer.
 
-Windows 10 or 11, 64-bit.
+The first time the Windows app opens it downloads its speech model, about 480 MB, once. After that it never needs the internet again, and installing over an earlier version keeps the model you already have. The phone uses its own offline speech recogniser, and the Android app has no internet permission at all.
 
 ## First time you run it
 
 Windows may show **"Windows protected your PC"**. That's because the installer isn't code-signed (signing certificates cost money every year), not because anything is wrong. Click **More info → Run anyway**.
 
-Then click into Google Docs, Word, Notepad or WhatsApp, press **Ctrl+Alt+Space** and talk. Say "press help" to see every voice command.
+On Android 13 and newer, turning on *Typing* may be blocked as a "restricted setting" because the app didn't come from the Play Store. Open **App info**, tap **⋮ → Allow restricted settings**, and switch it on again.
 
-## What's new in 0.3.0
+## What's new in 0.4.0
 
-- **Your own dictionary.** Teach it names, brands and jargon once (McAllister, Kubernetes, iPhone) and they come out right everywhere. Add *swaps* too: "when it hears this, type that", for a name it keeps mishearing or "my email" → your full address. Fastest way in: select a word anywhere and say "add that to my dictionary". Tray icon → *Personal dictionary…* to edit.
-- **See your words as you talk.** The bar shows what it's hearing while you're still mid-sentence, then types it in when you pause. It slows itself down on older computers, and Settings has a switch to turn it off.
-- Still 100% offline. Nothing you say leaves your computer.
+- **VoiceType for Android.** A bubble floats over your apps and pulses as you talk. Tap it for the controls, hold it to start or pause, drag it anywhere. Your words go straight into WhatsApp, Gmail, Messages or any other text box, and "send it" presses Send for you. The voice commands from Windows work on the phone too: scratch that, undo, select, punctuation, your dictionary.
+- **Start, Pause, Resume and Stop** on both the Windows bar and the phone's bubble. Pause keeps your place, so Resume carries on exactly where you left off.
+- **A new look.** Light silver-blue and white, with an orb that follows your voice.
+- **A faster, lighter Windows app.** The bar and windows are rebuilt in Rust and TypeScript, with the speech engine running quietly behind them. Still 100% offline.
 
-## Fixed in 0.2.1
+## Earlier
 
-- Talking typed nothing on PCs with an NVIDIA graphics card. It now uses the CPU unless the GPU libraries are really there.
-- Problems show on the bar instead of failing quietly (blocked or muted mic, mic too quiet, errors).
-- Quieter mics work, and the installer went from 536 MB to about 60 MB.
-
-## What's in it
-
-- Offline speech-to-text that types into any app
-- Floating bar that never steals focus, tray icon, settings window
-- Voice commands: punctuation and symbols, scratch/restore/undo, select and replace, bold/italic/underline, case changes, spelling, any key or shortcut, opening apps and websites
+- 0.3.0: your own dictionary (words and swaps), and your words on the bar while you're still talking.
+- 0.2.1: fixed typing nothing on PCs with an NVIDIA card; problems show on the bar; installer down from 536 MB to about 60 MB.

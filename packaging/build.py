@@ -1,19 +1,25 @@
-"""Builds VoiceType as a standalone app (no Python needed) and, on Windows,
-wraps it in VoiceType-Setup-<version>.exe.
+"""Builds the Windows app and its installer.
 
     pip install -e ".[build]"
-    python packaging/build.py                    # ~60 MB installer; the app fetches its model on first run
+    python packaging/build.py                    # the app fetches its speech model on first run
     python packaging/build.py --model small.en   # bundle the model too (~500 MB, offline from the start)
 
-Output: dist/VoiceType/ (the app) and, on Windows, dist/VoiceType-Setup-<version>.exe
+Three parts go into dist/VoiceType/:
+    VoiceType.exe   the app you see: the bar, the tray, the settings windows (Rust + TypeScript)
+    engine/         the speech engine it runs in the background (Python, frozen with PyInstaller)
+and on Windows the lot is wrapped in dist/VoiceType-Setup-<version>.exe (Inno Setup).
+
+Needs Python, Node 20+ and Rust. On Windows also Inno Setup 6.
 """
 
 import argparse
+import json
 import os
+import re
 import shutil
-import struct
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,20 +27,16 @@ HERE = ROOT / "packaging"
 BUILD = ROOT / "build"
 DIST = ROOT / "dist"
 APP = DIST / "VoiceType"
+UI = ROOT / "ui"
+SHELL = ROOT / "desktop" / "src-tauri"
+ICON = SHELL / "icons" / "icon.ico"
 WIN = sys.platform == "win32"
-
-# Qt pieces PyInstaller drags in that a widgets-only app never loads.
-PRUNE = [
-    "**/opengl32sw.dll",                 # software OpenGL fallback, 20 MB; the bar is drawn without OpenGL
-    "**/PySide6/translations",           # Qt's own UI translations
-    "**/PySide6/Qt/translations",
-    "**/PySide6/qml",
-    "**/*Qt6Quick*", "**/*Qt6Qml*", "**/*Qt6Pdf*", "**/*Qt6VirtualKeyboard*",
-    "**/plugins/imageformats/*qpdf*",
-    "**/plugins/platforminputcontexts/*virtualkeyboard*",
-]
-SPEECH_FILES = ["config.json", "model.bin", "tokenizer.json", "vocabulary.*", "preprocessor_config.json"]
 MAC = sys.platform == "darwin"
+EXE = ".exe" if WIN else ""
+SPEECH_FILES = ["config.json", "model.bin", "tokenizer.json", "vocabulary.*", "preprocessor_config.json"]
+# Microsoft's small "evergreen" WebView2 installer. Windows 10/11 nearly always have WebView2
+# already; the installer only runs this on PCs that don't.
+WEBVIEW2 = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
 sys.path.insert(0, str(ROOT))
 from voicetype import __version__  # noqa: E402
@@ -44,84 +46,69 @@ def step(msg):
     print(f"\n==> {msg}", flush=True)
 
 
-def make_icon():
-    """Multi-size .ico of the VoiceType mic, drawn with Qt."""
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    from PySide6 import QtCore, QtGui, QtWidgets
-
-    from voicetype.overlay import COLORS, mic_icon
-
-    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    icon = mic_icon(COLORS["idle"], 256)
-    images = []
-    for size in (16, 24, 32, 48, 64, 128, 256):
-        buf = QtCore.QBuffer()
-        buf.open(QtCore.QIODevice.WriteOnly)
-        icon.pixmap(size, size).toImage().save(buf, "PNG")
-        images.append((size, bytes(buf.data())))
-    # .ico = header + one directory entry per size + PNG data
-    out = bytearray(struct.pack("<HHH", 0, 1, len(images)))
-    offset = 6 + 16 * len(images)
-    for size, png in images:
-        dim = 0 if size >= 256 else size
-        out += struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(png), offset)
-        offset += len(png)
-    for _, png in images:
-        out += png
-    BUILD.mkdir(exist_ok=True)
-    path = BUILD / "voicetype.ico"
-    path.write_bytes(out)
-    return path
+def run(cmd, cwd=None, **kw):
+    cmd = [str(c) for c in cmd]
+    print("  $ " + " ".join(cmd), flush=True)
+    cmd[0] = shutil.which(cmd[0]) or cmd[0]  # finds npm.cmd and friends on Windows
+    subprocess.run(cmd, cwd=cwd, check=True, **kw)
 
 
-def pyinstaller(icon):
+def check_versions():
+    """Everything that carries a version number has to agree before anything gets built."""
+    found = {
+        "voicetype/__init__.py": __version__,
+        "pyproject.toml": re.search(r'^version\s*=\s*"([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M)[1],
+        "desktop/src-tauri/Cargo.toml": re.search(r'^version\s*=\s*"([^"]+)"', (SHELL / "Cargo.toml").read_text(), re.M)[1],
+        "desktop/src-tauri/tauri.conf.json": json.loads((SHELL / "tauri.conf.json").read_text())["version"],
+    }
+    if len(set(found.values())) != 1:
+        sys.exit("Version numbers don't match:\n" + "\n".join(f"  {k}: {v}" for k, v in found.items()))
+
+
+# --- the speech engine -------------------------------------------------------------------
+
+def engine():
+    """The Python side, frozen into engine/voicetype-engine[.exe]. It's a console program: the
+    app starts it with no window and talks to it over stdin/stdout."""
     import PyInstaller.__main__
 
     backend = "_win32" if WIN else "_darwin" if MAC else "_xorg"
     args = [
         str(HERE / "entry.py"),
-        "--name", "VoiceType",
-        "--noconfirm", "--clean", "--onedir",
-        "--distpath", str(DIST), "--workpath", str(BUILD / "pyi"), "--specpath", str(BUILD),
+        "--name", "voicetype-engine",
+        "--noconfirm", "--clean", "--onedir", "--console",
+        "--distpath", str(BUILD / "engine-dist"), "--workpath", str(BUILD / "pyi"), "--specpath", str(BUILD),
         "--paths", str(ROOT),
         "--collect-data", "voicetype",
-        "--collect-data", "faster_whisper",   # the voice-activity model
+        "--collect-data", "faster_whisper",
         "--collect-all", "ctranslate2",       # Whisper's engine and its DLLs
         "--hidden-import", f"pynput.keyboard.{backend}",
         "--hidden-import", f"pynput.mouse.{backend}",
-        "--hidden-import", "PySide6.QtSvg",
-        "--exclude-module", "tkinter",
-        "--exclude-module", "matplotlib",
-        "--exclude-module", "torch",
-        "--exclude-module", "IPython",
-        "--exclude-module", "pytest",
-        "--exclude-module", "pandas",
-        "--exclude-module", "PIL",
-        "--exclude-module", "cryptography",
-        "--exclude-module", "scipy",
-        "--exclude-module", "piper",
-        "--exclude-module", "av",            # only decodes audio files; we feed raw mic samples (saves ~19 MB)
-        "--exclude-module", "hf_xet",        # optional download accelerator; plain HTTPS works fine (saves ~11 MB)
     ]
-    if WIN or MAC:
-        args += ["--windowed", "--icon", str(icon)]
+    for module in ["tkinter", "matplotlib", "torch", "IPython", "pytest", "pandas", "PIL", "cryptography",
+                   "scipy", "piper", "PySide6", "PyQt5", "PyQt6",
+                   "av",        # only decodes audio files; the engine gets raw mic samples (~19 MB)
+                   "hf_xet"]:   # optional download accelerator; plain HTTPS is fine (~11 MB)
+        args += ["--exclude-module", module]
     if WIN:
-        args += ["--version-file", str(write_version_file())]
+        args += ["--icon", str(ICON), "--version-file", str(version_file())]
     PyInstaller.__main__.run(args)
+    return BUILD / "engine-dist" / "voicetype-engine"
 
 
-def write_version_file():
+def version_file():
     nums = tuple(int(x) for x in __version__.split(".")) + (0,) * (4 - len(__version__.split(".")))
     path = BUILD / "version_info.txt"
+    BUILD.mkdir(exist_ok=True)
     path.write_text(f"""VSVersionInfo(
   ffi=FixedFileInfo(filevers={nums}, prodvers={nums}, mask=0x3f, flags=0x0, OS=0x40004,
                     fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 's-rakim'),
-      StringStruct('FileDescription', 'VoiceType - offline dictation'),
+      StringStruct('FileDescription', 'VoiceType speech engine'),
       StringStruct('FileVersion', '{__version__}'),
-      StringStruct('InternalName', 'VoiceType'),
-      StringStruct('OriginalFilename', 'VoiceType.exe'),
+      StringStruct('InternalName', 'voicetype-engine'),
+      StringStruct('OriginalFilename', 'voicetype-engine.exe'),
       StringStruct('ProductName', 'VoiceType'),
       StringStruct('ProductVersion', '{__version__}')])]),
         VarFileInfo([VarStruct('Translation', [1033, 1200])])]
@@ -130,23 +117,32 @@ def write_version_file():
     return path
 
 
+# --- the app around it -------------------------------------------------------------------
+
+def screens():
+    """The bar and the settings windows (TypeScript), bundled into desktop/dist for the shell to embed."""
+    if not (UI / "node_modules").is_dir():
+        run(["npm", "ci", "--no-audit", "--no-fund"], cwd=UI)
+    run(["npx", "tsc", "--noEmit", "-p", "."], cwd=UI)
+    run(["node", "build.mjs", "desktop"], cwd=UI)
+
+
+def shell():
+    """VoiceType.exe itself (Rust, Tauri). The screens are compiled into it."""
+    run(["cargo", "build", "--release", "--locked"], cwd=SHELL)
+    return SHELL / "target" / "release" / f"voicetype{EXE}"
+
+
+def assemble(shell_exe, engine_dir):
+    if APP.exists():
+        shutil.rmtree(APP)
+    APP.mkdir(parents=True)
+    shutil.copy2(shell_exe, APP / f"VoiceType{EXE}")
+    shutil.copytree(engine_dir, APP / "engine")
+
+
 def folder_mb(path):
     return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file() and not f.is_symlink()) / 1e6
-
-
-def prune(app):
-    saved = 0.0
-    for pattern in PRUNE:
-        for path in list(app.glob(pattern)):
-            if not path.exists():
-                continue
-            if path.is_dir():
-                saved += folder_mb(path)
-                shutil.rmtree(path)
-            else:
-                saved += path.stat().st_size / 1e6
-                path.unlink()
-    return saved
 
 
 def fetch_model(name, target, source=None):
@@ -162,6 +158,16 @@ def fetch_model(name, target, source=None):
     return target
 
 
+# --- the installer -----------------------------------------------------------------------
+
+def webview2_bootstrapper():
+    path = BUILD / "MicrosoftEdgeWebview2Setup.exe"
+    if not path.is_file():
+        with urllib.request.urlopen(WEBVIEW2, timeout=60) as r:
+            path.write_bytes(r.read())
+    return path
+
+
 def find_iscc():
     for candidate in [shutil.which("iscc"), shutil.which("ISCC"),
                       r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe", r"C:\Program Files\Inno Setup 6\ISCC.exe"]:
@@ -170,13 +176,13 @@ def find_iscc():
     return None
 
 
-def installer(icon, model):
+def installer(model):
     iscc = find_iscc()
     if not iscc:
         sys.exit("Inno Setup isn't installed. Get it from jrsoftware.org (or: choco install innosetup), then rerun.")
-    subprocess.run([iscc, f"/DAppVersion={__version__}", f"/DSourceDir={APP}", f"/DOutputDir={DIST}",
-                    f"/DIconFile={icon}", f"/DModelName={model or 'none'}", str(HERE / "voicetype.iss")],
-                   check=True)
+    run([iscc, f"/DAppVersion={__version__}", f"/DSourceDir={APP}", f"/DOutputDir={DIST}",
+         f"/DIconFile={ICON}", f"/DModelName={model or 'none'}", f"/DWebView2={webview2_bootstrapper()}",
+         HERE / "voicetype.iss"])
     return DIST / f"VoiceType-Setup-{__version__}.exe"
 
 
@@ -190,35 +196,40 @@ def main():
     ap.add_argument("--no-installer", action="store_true", help="skip the Windows installer")
     a = ap.parse_args()
 
+    check_versions()
     step(f"Building VoiceType {__version__}")
-    icon = make_icon()
-    pyinstaller(icon)
-    step("Trimming parts of Qt the app never loads")
-    print(f"  removed {prune(APP):.0f} MB; app folder is now {folder_mb(APP):.0f} MB")
+    step("Speech engine (Python)")
+    engine_dir = engine()
+    step("Screens (TypeScript)")
+    screens()
+    step("App (Rust)")
+    shell_exe = shell()
+    assemble(shell_exe, engine_dir)
+    print(f"  {APP}: app {(APP / f'VoiceType{EXE}').stat().st_size / 1e6:.1f} MB, "
+          f"engine {folder_mb(APP / 'engine'):.0f} MB")
 
     model = a.model
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    env = dict(os.environ)
     if model:
         step(f"Bundling the '{model}' speech model so it works offline from the first run")
-        print(f"  {fetch_model(model, APP / 'models' / model, a.model_from)}")
+        print(f"  {fetch_model(model, APP / 'engine' / 'models' / model, a.model_from)}")
     else:
         # Nothing bundled: borrow a small model for the self-test only, kept outside the app.
         test_dir = BUILD / "testmodels"
         fetch_model(a.test_model, test_dir / a.test_model)
         env["VOICETYPE_BUNDLED_MODELS"] = str(test_dir)
 
-    step("Checking the built app works")
-    exe = APP / ("VoiceType.exe" if WIN else "VoiceType")
+    step("Checking the built engine works")
     report = BUILD / "selftest.json"
-    cmd = [str(exe), "--self-test", str(report), "--model", model or a.test_model]
-    code = subprocess.run(cmd, env=env, timeout=600).returncode
+    cmd = [APP / "engine" / f"voicetype-engine{EXE}", "--self-test", report, "--model", model or a.test_model]
+    code = subprocess.run([str(c) for c in cmd], env=env, timeout=900).returncode
     print(report.read_text() if report.exists() else "(no report written)")
     if code != 0 and not os.environ.get("VOICETYPE_ALLOW_SELFTEST_FAIL"):
         sys.exit(f"Self-test failed (exit {code}).")
 
     if WIN and not a.no_installer:
         step("Making the installer")
-        out = installer(icon, model)
+        out = installer(model)
         print(f"\nDone: {out}  ({out.stat().st_size / 1e6:.0f} MB)")
     else:
         print(f"\nDone: {APP}")

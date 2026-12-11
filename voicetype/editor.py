@@ -330,7 +330,7 @@ class Editor:
             self.on_ui(c.arg)
             return ("cmd", {"settings": "Opening settings", "help": "Showing voice commands",
                             "dictionary": "Opening your dictionary",
-                            "stop": "Stopped listening"}.get(c.arg, c.arg))
+                            "stop": "Stopped listening", "pause": "Paused"}.get(c.arg, c.arg))
         if a == "dict_add":
             return self.add_to_dictionary(c.arg)
         return None

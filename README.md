@@ -1,24 +1,39 @@
 # VoiceType
 
-Talk instead of typing. Press a shortcut, say what you want written, and the words show up wherever your cursor is: Google Docs, Microsoft Word, Notepad, WhatsApp, Gmail, Slack, a web form, anything.
+Talk instead of typing. Say what you want written and the words show up wherever your cursor is: Google Docs, Microsoft Word, Notepad, WhatsApp, Gmail, Slack, a web form, anything.
 
-Speech recognition runs on your own computer (OpenAI's Whisper model via faster-whisper), so it works with no internet and nothing you say leaves your machine.
+It runs on **Windows** as a small floating bar, and on **Android** as a bubble that floats over your other apps. Speech recognition happens on the device itself, so it works with no internet and nothing you say leaves your computer or phone.
 
-![bar](docs/bar.png)
+![The bar on Windows: ready, listening, paused](docs/bar.png)
+
+![The app on Android: setup, the bubble showing your words as you talk, and its control panel](docs/android.png)
 
 ## Install
 
-### Windows: one click
+### Windows
 
-Download **VoiceType-Setup.exe** from the [latest release](https://github.com/s-rakim/everything-everything/releases/latest) and double-click it. It's about 60 MB, needs no Python and no admin rights.
+Download **VoiceType-Setup** from the [latest release](https://github.com/s-rakim/everything-everything/releases/latest) and double-click it. It's about 50 MB and needs no Python and no admin rights.
 
-The first time it opens, it downloads its speech model (about 480 MB, once, with a progress readout on the bar). From then on it works with no internet at all. Already had 0.2.0 installed? Installing over it keeps the model that came with it, so there's nothing to download.
+The first time it opens, it downloads its speech model (about 480 MB, once, with a progress readout on the bar). From then on it works with no internet at all. Installing over an older version keeps the model you already have.
 
 Windows may say "Windows protected your PC" the first time, because the installer isn't code-signed. Click **More info → Run anyway**.
 
+### Android
+
+1. On your phone, open the [latest release](https://github.com/s-rakim/everything-everything/releases/latest) and download **VoiceType-x.y.z.apk** (about 5 MB).
+2. Open it. Android asks whether your browser may install apps: allow it, then tap **Install**.
+3. Open VoiceType and work down the **Get set up** list:
+   - **Microphone**: allow it.
+   - **Show over other apps**: turn it on for VoiceType. This is what lets the bubble float.
+   - **Typing**: turn on VoiceType under Accessibility. This is how it types into other apps' text boxes. If Android says it's a *restricted setting* (Android 13 and newer do this for apps installed outside the Play Store), open **App info**, tap **⋮ → Allow restricted settings**, and try again.
+   - **Offline speech**: download your language's offline speech pack if it isn't on the phone yet.
+4. Tap **Show the bubble**.
+
+Android 8 or newer. The app has no internet permission at all.
+
 ### Mac, Linux, or Windows from source
 
-You need Python 3.9 or newer ([python.org](https://www.python.org/downloads/); on Windows tick "Add python.exe to PATH" during setup).
+You need Python 3.9 or newer ([python.org](https://www.python.org/downloads/)). For the floating bar you also need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org); without them VoiceType still works, in a terminal window.
 
 1. Download this repo (green **Code** button → **Download ZIP**) and unzip it, or `git clone` it.
 2. Open a terminal in the folder and run:
@@ -31,16 +46,28 @@ You need Python 3.9 or newer ([python.org](https://www.python.org/downloads/); o
 
 3. Open **VoiceType** from your desktop (on a Mac it's in your Applications folder).
 
-The installer downloads the speech model once (about 480 MB). After that you can unplug from the internet for good.
+The installer downloads the speech model once (about 480 MB). After that you can unplug from the internet for good. On Linux the bar needs a few system libraries: `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev`.
 
-## Using it
+## Using it on Windows
 
 1. Click into the place you want to write: a Google Doc, a Word document, a WhatsApp chat.
-2. Press **Ctrl+Alt+Space** (the bar turns red and starts listening).
+2. Press **Start** on the bar, or **Ctrl+Alt+Space**. The orb turns blue and pulses as you talk.
 3. Talk normally. Your words show up on the bar as you speak, and every time you pause, that phrase gets written in.
-4. Press **Ctrl+Alt+Space** again to stop.
+4. **Pause** keeps your place: nothing is heard until you press **Resume**, and then it carries on right where you were. **Stop** ends the session. Ctrl+Alt+Space toggles between listening and stopped.
 
-The little bar at the top of the screen shows what's going on. It never takes focus away from your document, so you can leave it there. Drag it anywhere you like, or hide it with **–**. It keeps running in the system tray and the shortcut still works.
+The bar never takes the keyboard away from your document, so clicking its buttons doesn't move your cursor. Drag it anywhere you like, or hide it with **–**. It keeps running in the system tray, and the shortcut still works.
+
+## Using it on Android
+
+The bubble sits at the edge of the screen over whatever app you're in. Tap into a text box (a WhatsApp chat, an email, a note), then:
+
+- **Tap the bubble** to open its control panel: **Start**, **Pause**, **Resume**, **Stop**, and shortcuts to the command list and settings.
+- **Press and hold** the bubble to start or pause without opening the panel.
+- **Drag** it up or down, or to the other side. It tucks itself against the edge.
+
+While it listens, the bubble pulses with your voice and shows the words it's hearing. Each time you pause they go into the text box. Say **"send it"** to press the app's Send button. Everything in the command list below works on the phone too, apart from keyboard shortcuts and bold/italic, which Android apps don't take from outside. The full phone list is under **Commands** in the bubble's panel.
+
+On Android 12 and newer, VoiceType only ever uses the phone's offline speech recogniser. On Android 8 to 11 it asks the phone for offline recognition; download the offline pack for your language (step 3 above) so the phone doesn't fall back to an online service.
 
 ### Things you can say
 
@@ -110,7 +137,7 @@ Selecting works on what you've dictated since you started talking. VoiceType doe
 | "open google" · "youtube" · "gmail" · "google docs" · "new doc" | opens the site |
 | "open bbc dot co dot uk" | any website |
 | "press word" · "excel" · "powerpoint" · "outlook" · "notepad" · "whatsapp" | opens the app |
-| "press settings" · "press help" · "stop listening" | VoiceType itself |
+| "pause listening" · "stop listening" · "press settings" · "press help" | VoiceType itself |
 | "add that to my dictionary" · "add McAllister to my dictionary" · "open dictionary" | your dictionary (below) |
 
 ### Your dictionary
@@ -122,11 +149,11 @@ Names, brands and jargon trip up any speech engine. Teach VoiceType yours once a
 
 ![dictionary](docs/dictionary.png)
 
-Quickest way to add a word: fix it once by hand, select it, and say **"add that to my dictionary"**. Everything stays on your computer, in `~/.voicetype/config.json`.
+Quickest way to add a word: fix it once by hand, select it, and say **"add that to my dictionary"**. Everything stays on your computer, in `~/.voicetype/config.json`. The phone app has its own dictionary on its home screen, and "add that to my dictionary" works there too.
 
 ### Settings
 
-Click the sliders icon on the bar. You can change:
+Click the gear on the bar. You can change:
 
 - **Microphone**
 - **Shortcut**: click the box and press the keys you want. Or switch to *hold to talk* so it only listens while the keys are down.
@@ -135,19 +162,23 @@ Click the sliders icon on the bar. You can change:
 - **How text goes in**: paste (default, works almost everywhere) or type key by key, for the odd app that blocks pasting
 - **Show my words while I'm still talking**: the live preview on the bar. On by default; it backs off by itself on slow computers, and you can switch it off if typing starts to lag
 
+On Android the same kind of settings live on VoiceType's home screen: language, spoken punctuation, voice commands, vibration and your dictionary.
+
+![settings](docs/settings.png)
+
 ## If something doesn't work
 
-**Mac:** it needs two permissions. *Microphone* and *Accessibility* (the second lets it press keys for you). Go to System Settings → Privacy & Security, turn both on for VoiceType (or for Python / Terminal), then reopen it. The default shortcut uses Control+Option+Space, which macOS sometimes takes for switching keyboard languages. If nothing happens, pick another shortcut in Settings.
+**Windows:** if the bar listens but nothing gets typed, look at the bar itself: it says what went wrong. "Your mic is sending pure silence" means Windows is blocking it. Go to Settings → Privacy & security → Microphone and turn on *Let desktop apps access your microphone*. VoiceType also can't type into programs started "as administrator" unless it runs as administrator too.
 
-**Windows:** if the bar listens but nothing gets typed, look at the bar itself: it now says what went wrong. "Your mic is sending pure silence" means Windows is blocking it. Go to Settings → Privacy & security → Microphone and turn on *Let desktop apps access your microphone*. VoiceType also can't type into programs started "as administrator" unless it runs as administrator too.
+**Android:** if the bubble hears you but nothing appears, check **Typing** is still on in VoiceType's setup list (some phones switch accessibility apps off after an update or to save battery). A few apps, such as banking apps and password boxes, don't let other apps type into them; VoiceType says so on the bubble instead of guessing. If the bubble says the speech pack is missing, open VoiceType and tap **Offline speech**.
+
+**Mac:** it needs two permissions. *Microphone* and *Accessibility* (the second lets it press keys for you). Go to System Settings → Privacy & Security, turn both on for VoiceType, then reopen it. The default shortcut uses Control+Option+Space, which macOS sometimes takes for switching keyboard languages. If nothing happens, pick another shortcut in Settings.
 
 **Linux:** needs `libportaudio2` and `xclip` (`sudo apt install libportaudio2 xclip`). Works on X11. On Wayland, global shortcuts and typing into other apps are restricted, so log in with the "Xorg" session.
 
-**Words come out wrong:** move to Accuracy → Best if your computer can handle it, speak a little closer to the mic, and check the right microphone is selected. Names and jargon come out better if you run it with `--prompt "Kowalski, Nguyen, Acme Corp"`.
+**Words come out wrong:** move to Accuracy → Best if your computer can handle it, speak a little closer to the mic, and check the right microphone is selected. For names and jargon, add them to your dictionary.
 
 **It types in the wrong place:** text goes wherever your cursor is when each phrase finishes. Click where you want it before you start talking.
-
-**Picks up background noise:** raise `--threshold` (default 0.006) a bit, e.g. `--threshold 0.02`.
 
 **NVIDIA graphics card:** VoiceType only uses the GPU if NVIDIA's CUDA 12 and cuDNN 9 libraries are installed, otherwise it runs on the CPU, which is plenty fast for dictation.
 
@@ -155,35 +186,46 @@ Click the sliders icon on the bar. You can change:
 
 ## Command line
 
-Everything in Settings can also be set when launching it:
+The speech engine also runs on its own in a terminal, with the shortcut and voice commands but no bar:
 
 ```
 voicetype --help
-voicetype --no-ui                 # no bar, just the console
 voicetype --mode hold --hotkey "<f9>"
 voicetype --model small --language es
 voicetype --list-devices
 voicetype --download --model medium.en
 ```
 
+## How it's put together
+
+- **Speech engine** (`voicetype/`, Python): listens to the mic, cuts speech into phrases at pauses, runs OpenAI's Whisper model through faster-whisper, applies voice commands and your dictionary, and types into the focused window. The Windows app runs it in the background and talks to it in JSON lines over stdin/stdout.
+- **Windows app** (`desktop/src-tauri/`, Rust with Tauri): the bar, the tray icon and the settings windows. It never takes keyboard focus, and if a click somehow does take it, it hands it straight back.
+- **Screens** (`ui/`, TypeScript): the bar, settings, command list and dictionary on Windows; the bubble, its control panel and the home screen on Android.
+- **Android app** (`android/`): the text engine in Rust (`android/core`: commands, punctuation, editing and undo, the same rules as the desktop engine), and a thin layer of Kotlin for what Android only offers to Kotlin and Java: the floating window, the speech recogniser and the accessibility service that types.
+
 ## Development
 
 ```
-pip install -e ".[dev]"
-pytest
+pip install -e ".[dev]" && pytest                        # speech engine
+npm ci --prefix ui && npm run --prefix ui check            # screens
+cargo test --manifest-path android/core/Cargo.toml          # phone text engine
 ```
 
-Building the Windows installer yourself (on Windows, with [Inno Setup](https://jrsoftware.org/isinfo.php) installed):
+Building the Windows app and installer (on Windows, with Rust, Node.js and [Inno Setup](https://jrsoftware.org/isinfo.php)):
 
 ```
 pip install -e ".[build]"
-python packaging/build.py                    # ~60 MB, model downloads on first run
+python packaging/build.py                    # ~50 MB, model downloads on first run
 python packaging/build.py --model small.en   # ~500 MB, model inside, offline from the start
 ```
 
-That gives `dist/VoiceType-Setup-<version>.exe`. The GitHub Actions workflow in `.github/workflows/windows.yml` does the same on every `v*` tag, installs the result, has the installed copy download a model the way a new user's would, runs a self-test on it and attaches the installer to a release.
+Building the Android app needs the Android SDK and NDK, Rust with the Android targets, and `cargo install cargo-ndk`:
 
-The code is small. `voicetype/audio.py` splits mic audio into phrases at pauses, `engine.py` runs Whisper, `formatting.py` handles spacing, capitals and voice commands, `output.py` pastes into the focused window, `overlay.py` is the bar, settings and tray.
+```
+cd android && ./gradlew assembleRelease
+```
+
+The workflows in `.github/workflows/` do all of this on every `v*` tag. The Windows one installs the result, has the installed copy download a model the way a new user's would, then opens Notepad and clicks Start, Pause, Resume and Stop on the bar with the real mouse, checking the words land in Notepad and that Notepad keeps the keyboard focus throughout. The Android one boots an emulator, dictates into a small chat app, says "scratch that" and "send it", and checks what ends up in the text box. Both attach their builds to the release.
 
 ## License
 

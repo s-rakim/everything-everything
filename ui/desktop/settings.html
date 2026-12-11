@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>VoiceType settings</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="window.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="logo" id="logo"></div>
+      <div>
+        <h1>Settings</h1>
+        <p>Everything stays on this computer. Nothing you say is sent anywhere.</p>
+      </div>
+      <span class="version" id="version"></span>
+    </header>
+
+    <main class="scroll">
+      <section class="card">
+        <h2 id="h-listen">Listening</h2>
+        <div class="field">
+          <label class="name" for="mic">Microphone</label>
+          <select id="mic"></select>
+        </div>
+        <div class="field">
+          <div class="name">Shortcut<span class="sub">Works in every app</span></div>
+          <div>
+            <div class="shortcut">
+              <div class="capture" id="capture" tabindex="0" role="button" title="Click, then press the keys you want"></div>
+              <button class="btn plain" id="key-reset">Default</button>
+            </div>
+            <div class="problem" id="key-problem" hidden></div>
+          </div>
+        </div>
+        <div class="field">
+          <div class="name">The shortcut</div>
+          <div class="segmented" id="mode" role="group">
+            <button data-value="toggle">Starts and stops</button>
+            <button data-value="hold">Works while held</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 id="h-lang">Language and accuracy</h2>
+        <div class="field">
+          <label class="name" for="language">Language</label>
+          <select id="language"></select>
+        </div>
+        <div class="field">
+          <label class="name" for="accuracy">Accuracy<span class="sub">Bigger models hear better and need a faster PC</span></label>
+          <select id="accuracy"></select>
+        </div>
+        <p class="sub" style="padding: 2px 0 12px">A new language or accuracy downloads its model the first time, then works offline.</p>
+      </section>
+
+      <section class="card">
+        <h2 id="h-type">Typing</h2>
+        <div class="field">
+          <label class="name" for="insert">Put text in by</label>
+          <select id="insert">
+            <option value="paste">Pasting: fast, works almost everywhere</option>
+            <option value="type">Typing key by key: for apps that block pasting</option>
+          </select>
+        </div>
+        <label class="switch-row">
+          <span><span class="name">Show my words while I talk</span><span class="sub">Turn off on a slow computer if typing falls behind you</span></span>
+          <input type="checkbox" class="switch" id="live" />
+        </label>
+        <label class="switch-row">
+          <span><span class="name">Say punctuation</span><span class="sub">Everyday words like “comma”, “period” and “dash” become punctuation</span></span>
+          <input type="checkbox" class="switch" id="punct" />
+        </label>
+        <label class="switch-row">
+          <span><span class="name">Sounds</span><span class="sub">A short tone when dictation starts, pauses and stops</span></span>
+          <input type="checkbox" class="switch" id="beep" />
+        </label>
+      </section>
+
+      <section class="card">
+        <h2 id="h-more">More</h2>
+        <div class="links">
+          <button class="btn" id="open-dictionary"></button>
+          <button class="btn" id="open-commands"></button>
+          <button class="btn" id="open-log"></button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="actions">
+      <button class="btn danger" id="quit">Quit VoiceType</button>
+      <span class="spacer"></span>
+      <span class="status" id="status"></span>
+      <button class="btn" id="cancel">Cancel</button>
+      <button class="btn primary" id="save">Save</button>
+    </footer>
+    <script src="settings.js"></script>
+  </body>
+</html>

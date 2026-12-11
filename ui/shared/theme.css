@@ -1,0 +1,135 @@
+/* VoiceType's look: white surfaces with a light silver-blue sheen. Shared by the
+   Windows app and the Android app. */
+:root {
+  --white: #ffffff;
+  --bg: #f3f6fa;
+  --blue-50: #f2f6fb;
+  --blue-100: #e4ecf6;
+  --blue-200: #cbd9ec;
+  --blue-300: #a9c0de;
+  --blue-400: #86a6cf;
+  --blue-500: #6489bd;
+  --blue-600: #4d70a3;
+  --blue-700: #3a5785;
+  --live: #3f76cc;
+  --ink: #1e2b3c;
+  --ink-2: #5b6b80;
+  --ink-3: #8a98ab;
+  --line: #dce4ee;
+  --line-2: #e8eef5;
+  --danger: #d9534f;
+  --danger-50: #fdf1f0;
+
+  --metal: linear-gradient(180deg, #ffffff 0%, #f5f8fc 52%, #eaf0f8 100%);
+  --primary: linear-gradient(180deg, #7499cd 0%, #557bb3 100%);
+  --primary-hover: linear-gradient(180deg, #6b91c8 0%, #4b71aa 100%);
+  --shadow-1: 0 1px 2px rgba(30, 43, 60, 0.07);
+  --shadow-2: 0 10px 28px rgba(45, 75, 120, 0.17), 0 2px 7px rgba(45, 75, 120, 0.1);
+
+  --font: "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --radius-s: 8px;
+  --radius: 12px;
+  --radius-l: 18px;
+
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+svg.i {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: block;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
+}
+
+.btn {
+  height: 32px;
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: var(--shadow-1);
+  white-space: nowrap;
+  transition: background-color 0.12s, border-color 0.12s, transform 0.06s;
+}
+.btn:hover {
+  background: var(--blue-50);
+  border-color: var(--blue-200);
+}
+.btn:active {
+  transform: translateY(0.5px);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+.btn.primary {
+  color: #fff;
+  border-color: transparent;
+  background: var(--primary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 6px rgba(77, 112, 163, 0.32);
+}
+.btn.primary:hover {
+  background: var(--primary-hover);
+}
+.btn.plain {
+  box-shadow: none;
+  border-color: transparent;
+  background: transparent;
+}
+.btn.plain:hover {
+  background: var(--blue-100);
+}
+.btn.danger {
+  color: var(--danger);
+}
+.btn.danger:hover {
+  background: var(--danger-50);
+  border-color: #f3c7c5;
+}
+
+.icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
+}
+.icon-btn:hover {
+  background: var(--blue-100);
+  color: var(--ink);
+}
+
+[hidden] {
+  display: none !important;
+}

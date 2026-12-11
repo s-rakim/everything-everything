@@ -1,10 +1,10 @@
-name: Windows installer
+name: Windows app
 
 on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Publish the installer as a GitHub Release"
+        description: "Publish the installer on this version's GitHub Release"
         type: boolean
         default: true
   push:
@@ -16,7 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -26,14 +26,25 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[build,dev]"
+          npm ci --prefix ui --no-audit --no-fund
 
       - name: Run tests
-        env:
-          QT_QPA_PLATFORM: offscreen
         run: pytest -q
 
       - name: Get Inno Setup
@@ -46,26 +57,42 @@ jobs:
       - name: Build app and installer
         run: python packaging/build.py
 
-      - name: Install it and check the installed copy works
+      - name: Install it and check the installed engine works
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist\VoiceType-Setup-*.exe | Select-Object -First 1
           "Installer: $($setup.Name)  $([math]::Round($setup.Length / 1MB, 1)) MB"
           Start-Process $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -Wait
-          $exe = "$env:LOCALAPPDATA\Programs\VoiceType\VoiceType.exe"
-          if (-not (Test-Path $exe)) { throw "VoiceType.exe not found at $exe" }
+          $app = "$env:LOCALAPPDATA\Programs\VoiceType"
+          foreach ($f in "VoiceType.exe", "engine\voicetype-engine.exe") {
+            if (-not (Test-Path "$app\$f")) { throw "$f is missing from $app" }
+          }
+          $engine = "$app\engine\voicetype-engine.exe"
 
-          # First run for a new user: the installed app fetches its own speech model.
+          # First run for a new user: the engine fetches its own speech model.
           $models = "$env:RUNNER_TEMP\vt-models"
-          $p = Start-Process $exe -ArgumentList "--download","--model","tiny.en","--models-dir","`"$models`"" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "The installed app couldn't download a speech model (exit $($p.ExitCode))" }
+          $p = Start-Process $engine -ArgumentList "--download","--model","tiny.en","--models-dir","`"$models`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The installed engine couldn't download a speech model (exit $($p.ExitCode))" }
           "Downloaded: $([math]::Round((Get-ChildItem $models -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB"
 
           # Then everything else, offline, using what it downloaded.
           $report = "$PWD\installed-selftest.json"
-          $p = Start-Process $exe -ArgumentList "--self-test","`"$report`"","--model","tiny.en","--models-dir","`"$models`"" -Wait -PassThru
+          $p = Start-Process $engine -ArgumentList "--self-test","`"$report`"","--model","tiny.en","--models-dir","`"$models`"" -Wait -PassThru
           Get-Content $report
           if ($p.ExitCode -ne 0) { throw "Installed copy failed its self-test" }
+
+      - name: Use it like a person would (Notepad, real mouse clicks)
+        run: |
+          pip install uiautomation pillow
+          python packaging/windows_e2e.py --app "$env:LOCALAPPDATA\Programs\VoiceType" --models "$env:RUNNER_TEMP\vt-models" --out e2e
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: e2e/
+          if-no-files-found: ignore
+          retention-days: 30
 
       - uses: actions/upload-artifact@v4
         with:
@@ -79,20 +106,4 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(python -c "import voicetype; print(voicetype.__version__)")
-          tag="v$version"
-          # GitHub's API sometimes answers 500 for a moment; try a few times before giving up.
-          for attempt in 1 2 3; do
-            if gh release view "$tag" >/dev/null 2>&1; then
-              # exists (or a draft left by a failed attempt): upload, then make sure it's published
-              gh release upload "$tag" dist/VoiceType-Setup-*.exe --clobber &&
-                gh release edit "$tag" --draft=false >/dev/null && exit 0
-            else
-              gh release create "$tag" dist/VoiceType-Setup-*.exe --target "$GITHUB_SHA" \
-                --title "VoiceType $version" --notes-file packaging/release-notes.md && exit 0
-            fi
-            echo "Publishing didn't go through (attempt $attempt of 3), trying again in 30 seconds"
-            sleep 30
-          done
-          exit 1
+        run: packaging/publish-release.sh dist/VoiceType-Setup-*.exe

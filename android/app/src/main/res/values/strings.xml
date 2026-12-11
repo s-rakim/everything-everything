@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VoiceType</string>
+    <string name="typing_label">VoiceType typing</string>
+    <string name="typing_description">Lets VoiceType type what you say into the text box you are using, and carry out commands like “scratch that” or “send it”. While you dictate it reads only that text box, so spacing and capitals fit around your cursor. Nothing is stored or sent anywhere: VoiceType has no internet access.</string>
+    <string name="channel_name">Bubble</string>
+    <string name="channel_description">Shows while the VoiceType bubble is on screen</string>
+</resources>

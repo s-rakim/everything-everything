@@ -5,3 +5,15 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+node_modules/
+ui/icons/out/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+android/.gradle/
+android/build/
+android/app/build/
+android/core/target/
+android/app/src/main/assets/ui/
+android/app/src/main/jniLibs/
+android/local.properties

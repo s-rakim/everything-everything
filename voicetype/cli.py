@@ -1,5 +1,6 @@
 import argparse
 import math
+import os
 import queue
 import sys
 import threading
@@ -9,7 +10,7 @@ import traceback
 import numpy as np
 
 from . import __version__, config
-from .audio import BLOCK, SAMPLE_RATE, Endpointer, beep
+from .audio import BLOCK, SAMPLE_RATE, Endpointer, FakeMic, beep
 from .engine import DEFAULT_MODELS_DIR, Engine
 from .editor import Editor
 
@@ -79,9 +80,11 @@ def parse_args(argv=None, use_config=True):
     p.add_argument("--no-beep", action="store_true")
     p.add_argument("--live-preview", action=argparse.BooleanOptionalAction, default=True,
                    help="show the words on the bar while you're still talking (default: on)")
-    p.add_argument("--no-ui", action="store_true", help="console only, no floating bar")
+    p.add_argument("--no-ui", action="store_true", help=argparse.SUPPRESS)  # console is the default now
+    p.add_argument("--engine", action="store_true",
+                   help="run as the speech engine behind the VoiceType app (JSON lines on stdin/stdout)")
     p.add_argument("--offline", action="store_true", help="never touch the network (fails if the model is missing)")
-    p.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
+    p.add_argument("--models-dir", default=os.environ.get("VOICETYPE_MODELS_DIR") or str(DEFAULT_MODELS_DIR))
     p.add_argument("--download", action="store_true", help="download the model and exit")
     p.add_argument("--list-devices", action="store_true", help="list microphones and exit")
     p.add_argument("--version", action="version", version=f"VoiceType {__version__}")
@@ -126,12 +129,16 @@ def _noop(*_):
 class Dictation:
     """Mic -> phrase splitter -> Whisper -> editor -> focused window.
 
-    on_state(state): "listening", "working" or "idle".
+    on_state(session, busy): session is "idle", "listening" or "paused"; busy is True
+        while phrases are still being turned into text.
     on_level(x): mic level 0..1, about 20 times a second.
     on_text(kind, message): what happened with each phrase. kind is "text"
         (words went in), "cmd" (a command ran) or "warn" (it couldn't).
     on_error(message): the mic couldn't be opened, etc.
     on_ui(name): a voice command wants the UI ("settings", "help", "mode:caps"...).
+
+    Pausing closes the mic but keeps the session, so "scratch that" and capitals
+    carry on where you left off when you resume. Stopping ends the session.
     """
 
     def __init__(self, args, engine, writer, on_state=None, on_level=None, on_text=None,
@@ -154,6 +161,9 @@ class Dictation:
         self.jobs = queue.Queue()
         self.controls = queue.Queue()
         self.stream = None
+        self.paused = False
+        self._working = False
+        self._state_lock = threading.Lock()
         # Cleared while the shortcut or a modifier is physically held, so a paste
         # never turns into Ctrl+Alt+V (Paste Special in Word).
         self.keys_free = threading.Event()
@@ -181,14 +191,36 @@ class Dictation:
             self.on_text("warn", msg)
 
     def _ui(self, name):
-        if name == "stop":
-            self.request("stop")
+        if name in ("stop", "pause"):
+            self.request(name)
         else:
             self.on_ui(name)
+
+    @property
+    def session(self):
+        if self.stream is not None:
+            return "listening"
+        return "paused" if self.paused else "idle"
+
+    @property
+    def busy(self):
+        return self._working or not self.jobs.empty()
+
+    def _emit_state(self):
+        # worked out and sent under one lock, so a slow thread can't report an old state last
+        with self._state_lock:
+            self.on_state(self.session, self.busy)
 
     def context_lost(self):
         """You clicked or typed: forget what we know about the text around the cursor."""
         self.editor.reset()
+
+    # Screen rectangles of VoiceType's own windows (x, y, width, height). Clicking Pause or
+    # Resume there doesn't move your cursor, so it mustn't make the editor forget the session.
+    own_windows = ()
+
+    def is_own_window(self, x, y):
+        return any(rx <= x < rx + rw and ry <= y < ry + rh for rx, ry, rw, rh in self.own_windows)
 
     def _new_endpointer(self):
         return Endpointer(silence_ms=self.args.silence_ms, threshold=self.args.threshold)
@@ -208,36 +240,35 @@ class Dictation:
                 return
             try:
                 if action == "toggle":
-                    action = "stop" if self.active else "start"
+                    action = "stop" if self.active else ("resume" if self.paused else "start")
                 getattr(self, action)()
             except Exception as exc:
                 self.stream = None
+                self.paused = False
                 self.on_error(friendly_mic_error(exc))
+                self._emit_state()
 
-    def start(self):
-        import sounddevice as sd
+    def _open_mic(self):
+        fake = os.environ.get("VOICETYPE_FAKE_MIC")
+        if fake:
+            stream = FakeMic(fake, self._on_audio)
+            mic = stream.name
+        else:
+            import sounddevice as sd
 
-        if self.stream:
-            return
-        if not self.args.no_beep:
-            beep(880)
-        self.editor.reset()
+            stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=BLOCK,
+                                    device=resolve_device(self.args.input_device), callback=self._on_audio)
+            try:
+                mic = sd.query_devices(stream.device)["name"]
+            except Exception:
+                mic = "?"
         self.endpointer = self._new_endpointer()
         self._reset_stats()
-        stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=BLOCK,
-                                device=resolve_device(self.args.input_device), callback=self._on_audio)
         stream.start()
         self.stream = stream
-        try:
-            mic = sd.query_devices(stream.device)["name"]
-        except Exception:
-            mic = "?"
         log(f"[mic] listening on {mic!r} ({'chosen' if self.args.input_device else 'system default'})")
-        self.on_state("listening")
 
-    def stop(self):
-        if not self.stream:
-            return
+    def _close_mic(self):
         stream, self.stream = self.stream, None
         stream.stop()
         stream.close()
@@ -248,9 +279,50 @@ class Dictation:
         self.on_level(0.0)
         if not self._phrases and time.monotonic() - self._started > 1.5:
             self._explain_silence()
+
+    def start(self):
+        """A new session: what you said before is forgotten."""
+        if self.stream:
+            return
+        if not self.args.no_beep:
+            beep(880)
+        self.paused = False
+        self.editor.reset()
+        self._open_mic()
+        self._emit_state()
+
+    def pause(self):
+        if not self.stream:
+            return
+        self._close_mic()
+        self.paused = True
+        if not self.args.no_beep:
+            beep(660)
+        self._emit_state()
+
+    def resume(self):
+        """Back to listening in the same session. Resuming when nothing was paused just starts."""
+        if self.stream:
+            return
+        if not self.paused:
+            return self.start()
+        if not self.args.no_beep:
+            beep(880)
+        self._open_mic()
+        self.paused = False
+        self._emit_state()
+
+    def stop(self):
+        if not self.stream:
+            if self.paused:
+                self.paused = False
+                self._emit_state()
+            return
+        self._close_mic()
+        self.paused = False
         if not self.args.no_beep:
             beep(520)
-        self.on_state("working" if tail is not None or not self.jobs.empty() else "idle")
+        self._emit_state()
 
     def close(self):
         self.request("stop")
@@ -317,7 +389,8 @@ class Dictation:
                 continue
             if audio is None:
                 return
-            self.on_state("working")
+            self._working = True
+            self._emit_state()
             try:
                 self.engine.hotwords = self.dictionary.hints()
                 raw = self.engine.transcribe(audio)
@@ -328,8 +401,9 @@ class Dictation:
                 log_error("transcribe/type", exc)
                 detail = " ".join(str(exc).split())[:160] or type(exc).__name__
                 self.on_text("warn", f"Couldn't write that: {detail}")
+            self._working = False
             if self.jobs.empty():
-                self.on_state("listening" if self.active else "idle")
+                self._emit_state()
 
     def handle_text(self, raw):
         if not raw.strip():
@@ -392,7 +466,7 @@ class Listeners:
             refresh_gate()
 
         def on_click(x, y, button, pressed):
-            if pressed:
+            if pressed and not app.is_own_window(x, y):
                 app.context_lost()
 
         self.kb = keyboard.Listener(on_press=on_press, on_release=on_release)
@@ -423,16 +497,24 @@ def make_engine(args):
 def run_console(args, engine):
     from .output import Writer
 
-    labels = {"listening": "● listening", "working": "… transcribing", "idle": "○ stopped"}
+    labels = {"listening": "● listening", "paused": "‖ paused", "idle": "○ stopped"}
     marks = {"text": "  +", "cmd": "  ›", "warn": "  !"}
+    shown = [None]
+
+    def on_state(session, busy):
+        label = "… transcribing" if busy else labels[session]
+        if label != shown[0]:
+            shown[0] = label
+            print(label)
+
     app = Dictation(args, engine, Writer(args.insert),
-                    on_state=lambda s: print(labels[s]),
+                    on_state=on_state,
                     on_text=lambda kind, msg: print(marks.get(kind, " "), msg.replace("\n", "⏎")),
                     on_error=lambda m: print("[!]", m),
                     on_ui=lambda name: print("  ›", name))
     verb = "Press" if args.mode == "toggle" else "Hold"
     print(f"Ready. {verb} {args.hotkey} to dictate. Ctrl+C here to quit.")
-    print("Try: 'new paragraph', 'scratch that', 'select that', 'bold that', 'press enter'")
+    print("Try: 'new paragraph', 'scratch that', 'select that', 'bold that', 'pause listening'")
     listener = make_hotkey_listener(app, args.hotkey, args.mode)
     listener.start()
     try:
@@ -458,19 +540,20 @@ def main(argv=None):
             print(f"{index:3}  {name}")
         return
 
+    if args.engine:
+        from .service import run_service
+
+        run_service(args)
+        sys.stderr.flush()
+        os._exit(0)  # don't wait on audio or keyboard-hook threads that may never wake up
+
     engine = make_engine(args)
-
-    if args.download or args.no_ui:
-        print(f"Loading model '{args.model}'...")
-        try:
-            engine.load()
-        except RuntimeError as exc:
-            sys.exit(str(exc))
-        if args.download:
-            print("Model is ready. You can now dictate with no internet.")
-            return
-        return run_console(args, engine)
-
-    from .overlay import run_overlay
-
-    return run_overlay(args, engine)
+    print(f"Loading model '{args.model}'...")
+    try:
+        engine.load()
+    except RuntimeError as exc:
+        sys.exit(str(exc))
+    if args.download:
+        print("Model is ready. You can now dictate with no internet.")
+        return
+    return run_console(args, engine)

@@ -1,0 +1,25 @@
+[package]
+name = "voicetype-core"
+version = "0.4.0"
+edition = "2021"
+authors = ["s-rakim"]
+license = "MIT"
+description = "Text handling for VoiceType on Android: spacing, capitals, spoken punctuation, voice commands"
+
+[lib]
+name = "voicetype_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

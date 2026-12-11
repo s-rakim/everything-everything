@@ -1,0 +1,16 @@
+{
+  "name": "voicetype-ui",
+  "private": true,
+  "description": "The screens of VoiceType for Windows (Tauri) and Android, in TypeScript",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit -p .",
+    "icons": "node icons/render.cjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

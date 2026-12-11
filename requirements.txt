@@ -3,4 +3,3 @@ numpy
 sounddevice
 pynput
 pyperclip
-PySide6>=6.5

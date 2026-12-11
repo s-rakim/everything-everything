@@ -115,6 +115,35 @@ class Writer:
         return picked or None
 
 
+class DryWriter:
+    """Writes nowhere: logs what would have been typed. For self-tests on machines
+    where typing into whatever has focus would be rude (VOICETYPE_DRY_TYPING=1)."""
+
+    primary = "ctrl"
+
+    def __init__(self):
+        self.text = ""
+
+    def injecting(self):
+        return False
+
+    def write(self, text):
+        self.text += text
+        print(f"[dry] write {text!r}", file=sys.stderr, flush=True)
+
+    def tap(self, name, times=1):
+        print(f"[dry] tap {name} x{times}", file=sys.stderr, flush=True)
+
+    def combo(self, mods, key):
+        print(f"[dry] combo {'+'.join(mods)}+{key}", file=sys.stderr, flush=True)
+
+    def select_left(self, n):
+        print(f"[dry] select left {n}", file=sys.stderr, flush=True)
+
+    def copy_selection(self):
+        return None
+
+
 def open_url(url):
     webbrowser.open(url)
 

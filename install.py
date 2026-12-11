@@ -1,7 +1,11 @@
-"""One-time setup for VoiceType.
+"""One-time setup for VoiceType from source (Mac, Linux, or Windows without the installer).
 
     python install.py              # set up, download the speech model, add a desktop icon
     python install.py --autostart  # same, and start VoiceType when you log in
+
+It sets up the speech engine (Python) and, if Rust and Node.js are installed, builds the
+app around it: the floating bar, the tray icon and the settings windows. Without them
+VoiceType still works from a terminal window.
 
 Needs internet this one time. After that VoiceType works fully offline.
 """
@@ -18,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
+SHELL = ROOT / "desktop" / "src-tauri"
 WIN = sys.platform == "win32"
 MAC = sys.platform == "darwin"
 
@@ -32,8 +37,10 @@ def venv_python(gui=False):
     return VENV / "bin" / "python"
 
 
-def run(*cmd):
-    subprocess.run([str(c) for c in cmd], check=True)
+def run(*cmd, cwd=None):
+    cmd = [str(c) for c in cmd]
+    cmd[0] = shutil.which(cmd[0]) or cmd[0]  # npm is npm.cmd on Windows
+    subprocess.run(cmd, check=True, cwd=cwd)
 
 
 def check_python():
@@ -79,6 +86,27 @@ def download_model(model):
         cfg.write_text(json.dumps(data, indent=2))
 
 
+def build_app():
+    """The bar, tray and settings windows: Rust + TypeScript. Returns the program, or None."""
+    missing = [tool for tool in ("cargo", "node", "npm") if not shutil.which(tool)]
+    if missing:
+        print(f"\n  Skipping the floating bar: it needs Rust (rustup.rs) and Node.js (nodejs.org),"
+              f" and {', '.join(missing)} isn't installed. Install them and run this again to get it.")
+        return None
+    step("Building the VoiceType app: the bar, tray icon and settings (a few minutes the first time)")
+    try:
+        run("npm", "ci", "--no-audit", "--no-fund", cwd=ROOT / "ui")
+        run("node", "build.mjs", "desktop", cwd=ROOT / "ui")
+        run("cargo", "build", "--release", "--locked", cwd=SHELL)
+    except subprocess.CalledProcessError:
+        print("\n  Couldn't build the floating bar (see above). VoiceType still works from a terminal.")
+        if sys.platform == "linux":
+            print("  On Ubuntu/Debian it needs: sudo apt install libwebkit2gtk-4.1-dev "
+                  "libayatana-appindicator3-dev librsvg2-dev")
+        return None
+    return SHELL / "target" / "release" / ("voicetype.exe" if WIN else "voicetype")
+
+
 def desktop_dir():
     if WIN:
         try:
@@ -92,18 +120,18 @@ def desktop_dir():
     return Path.home() / "Desktop"
 
 
-def windows_shortcut(path, autostart=False):
-    target = venv_python(gui=True)
+def windows_shortcut(path, app):
+    target, args = (app, "") if app else (venv_python(), "-m voicetype")
     ps = (
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}');"
-        "$s.TargetPath='{target}';$s.Arguments='-m voicetype';"
+        "$s.TargetPath='{target}';$s.Arguments='{args}';"
         "$s.WorkingDirectory='{cwd}';$s.Description='VoiceType offline dictation';$s.Save()"
-    ).format(lnk=str(path).replace("'", "''"), target=str(target).replace("'", "''"),
+    ).format(lnk=str(path).replace("'", "''"), target=str(target).replace("'", "''"), args=args,
              cwd=str(ROOT).replace("'", "''"))
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True)
 
 
-def make_launchers(autostart):
+def make_launchers(autostart, app):
     step("Adding a VoiceType icon")
     made = []
     if WIN:
@@ -113,23 +141,30 @@ def make_launchers(autostart):
             folder.mkdir(parents=True, exist_ok=True)
             lnk = folder / "VoiceType.lnk"
             try:
-                windows_shortcut(lnk)
+                windows_shortcut(lnk, app)
                 made.append(lnk)
             except Exception as exc:
                 print(f"  Couldn't create {lnk}: {exc}")
         if not made:  # PowerShell blocked: fall back to a batch file
             bat = desktop_dir() / "VoiceType.bat"
-            bat.write_text(f'@start "" "{venv_python(gui=True)}" -m voicetype\n')
+            bat.write_text(f'@start "" "{app}"\n' if app else f'@"{venv_python()}" -m voicetype\n')
             made.append(bat)
 
+    elif MAC and not app:
+        # no bar built: a double-clickable file that runs VoiceType in a Terminal window
+        command = desktop_dir() / "VoiceType.command"
+        command.write_text(f'#!/bin/bash\ncd "{ROOT}"\nexec "{venv_python()}" -m voicetype\n')
+        command.chmod(0o755)
+        made.append(command)
+
     elif MAC:
-        app = Path.home() / "Applications" / "VoiceType.app"
-        macos = app / "Contents" / "MacOS"
+        bundle = Path.home() / "Applications" / "VoiceType.app"
+        macos = bundle / "Contents" / "MacOS"
         macos.mkdir(parents=True, exist_ok=True)
         launcher = macos / "VoiceType"
-        launcher.write_text(f'#!/bin/bash\ncd "{ROOT}"\nexec "{venv_python()}" -m voicetype\n')
+        launcher.write_text(f'#!/bin/bash\ncd "{ROOT}"\nexec "{app}"\n')
         launcher.chmod(0o755)
-        (app / "Contents" / "Info.plist").write_text(textwrap.dedent("""\
+        (bundle / "Contents" / "Info.plist").write_text(textwrap.dedent("""\
             <?xml version="1.0" encoding="UTF-8"?>
             <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
             <plist version="1.0"><dict>
@@ -141,7 +176,7 @@ def make_launchers(autostart):
               <key>NSMicrophoneUsageDescription</key><string>VoiceType turns your speech into text on this Mac.</string>
             </dict></plist>
             """))
-        made.append(app)
+        made.append(bundle)
         if autostart:
             agent = Path.home() / "Library" / "LaunchAgents" / "local.voicetype.plist"
             agent.parent.mkdir(parents=True, exist_ok=True)
@@ -150,7 +185,7 @@ def make_launchers(autostart):
                 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
                 <plist version="1.0"><dict>
                   <key>Label</key><string>local.voicetype</string>
-                  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>{app}</string></array>
+                  <key>ProgramArguments</key><array><string>/usr/bin/open</string><string>{bundle}</string></array>
                   <key>RunAtLoad</key><true/>
                 </dict></plist>
                 """))
@@ -162,10 +197,10 @@ def make_launchers(autostart):
             Type=Application
             Name=VoiceType
             Comment=Offline dictation into any app
-            Exec="{venv_python()}" -m voicetype
+            Exec={f'"{app}"' if app else f'"{venv_python()}" -m voicetype'}
             Path={ROOT}
-            Icon=audio-input-microphone
-            Terminal=false
+            Icon={SHELL / "icons" / "icon.png"}
+            Terminal={"false" if app else "true"}
             Categories=Utility;Accessibility;
             """)
         targets = [Path.home() / ".local" / "share" / "applications" / "voicetype.desktop"]
@@ -195,8 +230,9 @@ def main():
     check_linux_tools()
     install_packages()
     download_model(args.model)
+    app = build_app()
     if not args.no_shortcut:
-        make_launchers(args.autostart)
+        make_launchers(args.autostart, app)
 
     print("\nAll set. Open VoiceType from the icon on your desktop"
           + (" (or Applications on a Mac)" if MAC else "") + ".")
