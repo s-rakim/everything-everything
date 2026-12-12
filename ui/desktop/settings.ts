@@ -1,9 +1,9 @@
 import { $, esc, h } from "../shared/dom";
 import { icons } from "../shared/icons";
-import { closeThisWindow, engine, invoke, openWindow, prettyHotkey, shortcutFrom, snapshot, type Settings } from "./tauri";
+import { closeThisWindow, engine, invoke, onEngine, openWindow, prettyHotkey, shortcutFrom, snapshot, type ModelsData, type Settings } from "./tauri";
 
 $("#logo").innerHTML = icons.mic;
-for (const [id, icon] of [["#h-listen", icons.mic], ["#h-lang", icons.globe], ["#h-type", icons.type], ["#h-more", icons.list]])
+for (const [id, icon] of [["#h-listen", icons.mic], ["#h-lang", icons.globe], ["#h-type", icons.type], ["#h-more", icons.list], ["#h-models", icons.download]])
   $(id).insertAdjacentHTML("afterbegin", icon);
 $("#open-dictionary").innerHTML = `${icons.book}<span>Personal dictionary</span>`;
 $("#open-commands").innerHTML = `${icons.list}<span>Voice commands</span>`;
@@ -140,8 +140,100 @@ $("#save").addEventListener("click", async () => {
   }
 });
 
+// ---- downloaded models ------------------------------------------------------------------------
+let modelProblem = "";
+
+function sizeText(mb: number | null): string {
+  if (!mb) return "";
+  return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`;
+}
+
+async function loadModels() {
+  try {
+    showModels(await engine<ModelsData>("models", { language: language.value, accuracy: accuracy.value }));
+  } catch (err) {
+    $("#models").replaceChildren(h("p.sub", null, String(err)));
+  }
+}
+
+function showModels(d: ModelsData) {
+  const out: HTMLElement[] = [];
+  const w = d.wanted;
+  const busy = d.downloading;
+  if (!w.downloaded) {
+    const getting = busy?.name === w.name;
+    out.push(
+      h(
+        "div.model-note",
+        null,
+        h(
+          "span",
+          null,
+          getting
+            ? `Downloading the ${w.label} model${busy.progress ? `: ${busy.progress}` : "…"}`
+            : `The ${w.label} model for your choice above isn't downloaded${w.mb ? ` (about ${sizeText(w.mb)})` : ""}. Get it now so it works offline.`,
+        ),
+        getting
+          ? null
+          : h("button.btn", { onclick: () => download(w.name), disabled: !!busy }, "Download"),
+      ),
+    );
+  }
+  if (modelProblem) out.push(h("p.problem", null, modelProblem));
+  out.push(
+    ...(d.models.length
+      ? d.models.map((m) =>
+          h(
+            "div.model",
+            null,
+            h("span", null, h("span.name", null, m.label), h("span.sub", null, `${m.name} · ${sizeText(m.mb)}`)),
+            m.active
+              ? h("span.badge", null, "In use")
+              : m.bundled
+                ? h("span.badge.soft", null, "Came with the app")
+                : h("button.btn.plain", { onclick: () => remove(m.name) }, "Delete"),
+          ),
+        )
+      : [h("p.sub", null, "None yet.")]),
+  );
+  if (busy && busy.name !== w.name)
+    out.push(h("p.sub", null, `Downloading ${busy.name}${busy.progress ? `: ${busy.progress}` : "…"}`));
+  $("#models").replaceChildren(...out);
+}
+
+async function download(name: string) {
+  modelProblem = "";
+  try {
+    await engine("download_model", { name });
+  } catch (err) {
+    modelProblem = String(err);
+  }
+  loadModels();
+}
+
+async function remove(name: string) {
+  modelProblem = "";
+  try {
+    await engine("delete_model", { name });
+  } catch (err) {
+    modelProblem = String(err);
+  }
+  loadModels();
+}
+
+language.addEventListener("change", loadModels);
+accuracy.addEventListener("change", loadModels);
+onEngine((msg) => {
+  if (msg.event !== "models") return;
+  if (msg.failed) modelProblem = msg.error ?? "Couldn't download it.";
+  loadModels();
+});
+
 engine<Settings>("get_settings")
-  .then(fill)
+  .then((s) => {
+    fill(s);
+    loadModels();
+  })
   .catch(async (err) => {
     const snap = await snapshot();
     if (snap.settings) fill(snap.settings);

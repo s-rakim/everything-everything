@@ -161,8 +161,9 @@ Click the gear on the bar. You can change:
 - **Accuracy**: Fast, Balanced, Accurate (default), Best. Bigger models are more accurate but slower on older PCs.
 - **How text goes in**: paste (default, works almost everywhere) or type key by key, for the odd app that blocks pasting
 - **Show my words while I'm still talking**: the live preview on the bar. On by default; it backs off by itself on slow computers, and you can switch it off if typing starts to lag
+- **Downloaded models**, at the bottom: the speech models on your computer. Each language and accuracy needs its own model, so if you're about to switch language and go offline, download its model here first. You can delete ones you don't use. If you switch anyway with no internet, VoiceType uses the closest model you have and says so on the bar.
 
-On Android the same kind of settings live on VoiceType's home screen: language, spoken punctuation, voice commands, vibration and your dictionary.
+On Android the same kind of settings live on VoiceType's home screen: language, spoken punctuation, voice commands, vibration and your dictionary. At the bottom, **Downloaded languages** shows which languages your phone can recognise with no internet (Android 13 and newer) and lets you download more.
 
 ![settings](docs/settings.png)
 

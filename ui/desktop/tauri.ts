@@ -44,7 +44,21 @@ export interface Settings {
   version: string;
   log_path: string;
 }
+export interface ModelInfo {
+  name: string;
+  label: string;
+  mb: number;
+  bundled: boolean;
+  active: boolean;
+}
+export interface ModelsData {
+  models: ModelInfo[];
+  active: string | null;
+  wanted: { name: string; label: string; mb: number | null; downloaded: boolean };
+  downloading: { name: string; progress: string } | null;
+}
 export type EngineEvent =
+  | { event: "models"; downloading?: { name: string; progress: string }; done?: string; failed?: string; error?: string }
   | StateEvent
   | TextEvent
   | LevelEvent

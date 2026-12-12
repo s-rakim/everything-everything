@@ -20,6 +20,10 @@ CUDA_LIBS = {
 }
 
 
+class DownloadFailed(RuntimeError):
+    """The model isn't on this computer and couldn't be fetched (no internet, or offline mode)."""
+
+
 def model_mb(name):
     return MODEL_MB.get(name[:-3] if name.endswith(".en") else name)
 
@@ -130,7 +134,7 @@ class Engine:
             self.model, self.active_device = self._open(local_only=True)
         except Exception:
             if self.offline:
-                raise RuntimeError(
+                raise DownloadFailed(
                     f"Model '{self.model_name}' isn't downloaded yet. "
                     f"Run once with internet: voicetype --download --model {self.model_name}"
                 )
@@ -148,7 +152,7 @@ class Engine:
         try:
             self.model, self.active_device = self._open(local_only=False)
         except Exception as exc:
-            raise RuntimeError(f"Couldn't download the speech model. Check your internet and try again. ({exc})")
+            raise DownloadFailed(f"Couldn't download the speech model. Check your internet and try again. ({exc})")
         finally:
             done.set()
             watcher.join(timeout=2)

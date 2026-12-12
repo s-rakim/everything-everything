@@ -277,3 +277,48 @@ footer .status {
   text-align: center;
   color: var(--ink-3);
 }
+
+/* --- downloaded models --- */
+.models {
+  padding-bottom: 8px;
+}
+.model {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line-2);
+}
+.model .name {
+  font-weight: 600;
+}
+.badge {
+  flex: none;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--blue-700);
+  background: var(--blue-50);
+  border: 1px solid var(--blue-200);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+.badge.soft {
+  color: var(--ink-2);
+  background: none;
+}
+.model-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 2px 0 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--blue-50);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.model-note .btn {
+  flex: none;
+}

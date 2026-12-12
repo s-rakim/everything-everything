@@ -12,7 +12,15 @@ Windows may show **"Windows protected your PC"**. That's because the installer i
 
 On Android 13 and newer, turning on *Typing* may be blocked as a "restricted setting" because the app didn't come from the Play Store. Open **App info**, tap **⋮ → Allow restricted settings**, and switch it on again.
 
-## What's new in 0.4.0
+## What's new in 0.4.1
+
+- **Downloaded languages on Android.** At the bottom of VoiceType's home screen you can now see which languages your phone can recognise with no internet, download more, and switch between them. If the language you dictate in isn't downloaded, it tells you.
+- **Fixed "can't recognise this language offline" on Android.** Some phones' offline recognisers turned down the phone's own language (English Nigeria, say). VoiceType now uses a close language you've downloaded, like English US, and only stops if nothing fits.
+- **Downloaded models on Windows.** Settings now lists the speech models on your computer, lets you download the one for a new language before you go offline, and delete ones you don't need.
+- **Windows keeps working offline after you switch language.** If the model for your new choice isn't downloaded and there's no internet, VoiceType uses the closest model you already have and tells you on the bar, instead of stopping.
+- **Android updates install over each other from now on.** The app is now signed with a permanent key. If you installed 0.4.0, uninstall it once before installing this one.
+
+## In 0.4.0
 
 - **VoiceType for Android.** A bubble floats over your apps and pulses as you talk. Tap it for the controls, hold it to start or pause, drag it anywhere. Your words go straight into WhatsApp, Gmail, Messages or any other text box, and "send it" presses Send for you. The voice commands from Windows work on the phone too: scratch that, undo, select, punctuation, your dictionary.
 - **Start, Pause, Resume and Stop** on both the Windows bar and the phone's bubble. Pause keeps your place, so Resume carries on exactly where you left off.

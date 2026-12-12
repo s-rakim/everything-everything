@@ -8,8 +8,9 @@ VoiceType.exe (the Rust app that draws the bar and the windows) starts
     engine -> app   {"event": "state", "state": "paused", "busy": false, "detail": ""}
 
 Commands: start, pause, resume, stop, toggle, status, get_settings, set_settings,
-get_dictionary, set_dictionary, help, own_windows, quit.
-Events: hello, state, level, text, ui, settings.
+get_dictionary, set_dictionary, help, own_windows, models, download_model,
+delete_model, quit.
+Events: hello, state, level, text, ui, settings, models.
 
 state is one of loading, idle, listening, paused, error. busy is true while
 phrases you've finished saying are still being written.
@@ -21,8 +22,9 @@ import os
 import re
 import sys
 import threading
+import types
 
-from . import __version__, config
+from . import __version__, config, models
 from .cli import DEFAULT_HOTKEY, Dictation, input_devices, log, log_error, make_engine, make_hotkey_listener
 
 LANGUAGES = [
@@ -103,6 +105,8 @@ class Service:
         self.mode = "none"
         self.mic_error = None
         self.own_windows = ()
+        self.stand_in_note = ""
+        self.downloading = None  # {"name": ..., "progress": ...} while a model is being fetched
 
     # --- talking to the app ---------------------------------------------------
     def _send(self, obj):
@@ -154,8 +158,7 @@ class Service:
                     e.language = "en" if (a.language is None and a.model.endswith(".en")) else a.language
                     e.prompt = a.prompt
                 else:
-                    e = make_engine(a)
-                    e.load(on_status=lambda m: self.set_state("loading", detail=m))
+                    e = self._load_engine(a)
                     self.engine = e
                 log(f"[engine] model {e.model_name} on {e.active_device}, {e.compute_type}")
                 app = Dictation(a, e, self.make_writer(a), on_state=self._on_state,
@@ -170,9 +173,91 @@ class Service:
                 self.mode = "none"
                 self.set_state("idle")
                 self.emit("settings", **self.settings())
+                if self.stand_in_note:
+                    self.emit("text", kind="warn", text=self.stand_in_note)
             except Exception as exc:
                 log_error("startup", exc)
                 self.set_state("error", detail=" ".join(str(exc).split())[:300] or type(exc).__name__)
+
+    def _load_engine(self, a):
+        """Load the model you picked. If it isn't here and can't be downloaded, use the closest
+        downloaded model that can hear your language, and say so, rather than not working at all."""
+        status = lambda m: self.set_state("loading", detail=m)  # noqa: E731
+        self.stand_in_note = ""
+        e = make_engine(a)
+        try:
+            e.load(on_status=status)
+            return e
+        except models.DownloadFailed:
+            language = a.language or ("en" if a.model.endswith(".en") else None)
+            alt = models.stand_in(a.model, language, a.models_dir)
+            if not alt:
+                raise
+            log(f"[engine] {a.model} couldn't be downloaded, using {alt} instead")
+            e = make_engine(types.SimpleNamespace(**{**vars(a), "model": alt, "language": language}))
+            e.load(on_status=status)
+            self.stand_in_note = (f"Using the {models.describe(alt)} model for now: the "
+                                  f"{models.describe(a.model)} one isn't downloaded and there's no internet to get it.")
+            return e
+
+    def models(self, language=None, accuracy=None):
+        """What's downloaded, what's in use, and whether the model for a choice in Settings is here."""
+        a = self.args
+        have = models.downloaded(a.models_dir)
+        active = getattr(self.engine, "model_name", None) if self.engine and self.engine.model else None
+        for m in have:
+            m["active"] = m["name"] == active
+        cur_language, cur_accuracy = ui_choices(a)
+        name, _ = model_for(language or cur_language, accuracy or cur_accuracy)
+        return {
+            "models": have,
+            "active": active,
+            "wanted": {"name": name, "label": models.describe(name), "mb": models.model_mb(name),
+                       "downloaded": any(m["name"] == name for m in have)},
+            "downloading": self.downloading,
+        }
+
+    def download_model(self, name):
+        if name not in models.KNOWN:
+            raise UserError("VoiceType doesn't know that model.")
+        if self.downloading:
+            raise UserError("Another model is downloading. Wait for it to finish.")
+        self.downloading = {"name": name, "progress": ""}
+
+        def run():
+            def progress(text):
+                self.downloading = {"name": name, "progress": text}
+                self.emit("models", downloading=self.downloading)
+
+            try:
+                self.emit("models", downloading=self.downloading)
+                models.download(name, self.args.models_dir, on_progress=progress)
+                log(f"[engine] downloaded {name}")
+                self.downloading = None
+                self.emit("models", done=name)
+                if self.stand_in_note and name == self.args.model:
+                    self.boot()  # the model you picked is here now: switch to it
+            except Exception as exc:
+                log_error(f"download {name}", exc)
+                self.downloading = None
+                self.emit("models", failed=name,
+                          error="Couldn't download it. Check your internet and try again.")
+
+        threading.Thread(target=run, name="download", daemon=True).start()
+        return None
+
+    def delete_model(self, name):
+        active = getattr(self.engine, "model_name", None) if self.engine else None
+        if name == active:
+            raise UserError("That model is in use. Pick another language or accuracy first.")
+        if self.downloading and self.downloading["name"] == name:
+            raise UserError("That model is still downloading.")
+        try:
+            models.delete(name, self.args.models_dir)
+        except FileNotFoundError:
+            raise UserError("That model came with the app and can't be deleted here.") from None
+        log(f"[engine] deleted {name}")
+        return self.models()
 
     def _teardown(self):
         if self.listener:
@@ -241,6 +326,12 @@ class Service:
             if self.app:
                 self.app.own_windows = self.own_windows
             return None
+        if cmd == "models":
+            return self.models(msg.get("language"), msg.get("accuracy"))
+        if cmd == "download_model":
+            return self.download_model(str(msg.get("name") or ""))
+        if cmd == "delete_model":
+            return self.delete_model(str(msg.get("name") or ""))
         if cmd == "quit":
             return None
         raise UserError(f"Unknown command: {cmd}")
