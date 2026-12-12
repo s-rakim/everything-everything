@@ -4,7 +4,7 @@
 
 **Android:** get **VoiceType-x.y.z.apk** on your phone (about 5 MB), open it and allow your browser to install it. Then open VoiceType and follow its *Get set up* list. Android 8 or newer.
 
-The first time the Windows app opens it downloads its speech model, about 480 MB, once. After that it never needs the internet again, and installing over an earlier version keeps the model you already have. The phone uses its own offline speech recogniser, and the Android app has no internet permission at all.
+The first time the Windows app opens it downloads its speech model, about 480 MB, once. After that it never needs the internet again, and installing over an earlier version keeps the model you already have. On the phone, speech is recognised by the phone itself, set to work offline (on most Android 12+ phones it never leaves the device), and the Android app has no internet permission at all.
 
 ## First time you run it
 

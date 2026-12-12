@@ -2,7 +2,7 @@
 
 Talk instead of typing. Say what you want written and the words show up wherever your cursor is: Google Docs, Microsoft Word, Notepad, WhatsApp, Gmail, Slack, a web form, anything.
 
-It runs on **Windows** as a small floating bar, and on **Android** as a bubble that floats over your other apps. Speech recognition happens on the device itself, so it works with no internet and nothing you say leaves your computer or phone.
+It runs on **Windows** as a small floating bar, and on **Android** as a bubble that floats over your other apps. Speech recognition happens on your own computer or phone, so it works with no internet.
 
 ![The bar on Windows: ready, listening, paused](docs/bar.png)
 
@@ -67,7 +67,7 @@ The bubble sits at the edge of the screen over whatever app you're in. Tap into 
 
 While it listens, the bubble pulses with your voice and shows the words it's hearing. Each time you pause they go into the text box. Say **"send it"** to press the app's Send button. Everything in the command list below works on the phone too, apart from keyboard shortcuts and bold/italic, which Android apps don't take from outside. The full phone list is under **Commands** in the bubble's panel.
 
-On Android 12 and newer, VoiceType only ever uses the phone's offline speech recogniser. On Android 8 to 11 it asks the phone for offline recognition; download the offline pack for your language (step 3 above) so the phone doesn't fall back to an online service.
+Where the phone can recognise speech on the device itself (most phones on Android 12 or newer), VoiceType always uses that, so nothing you say leaves the phone. On other phones it asks the phone's recogniser to work offline: download the offline pack for your language (step 3 above) so it doesn't fall back to an online service.
 
 ### Things you can say
 
