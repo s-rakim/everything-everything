@@ -399,6 +399,12 @@ function renderLanguages(): void {
     ...pending.map((t) => langRow(t, h("span.badge.soft", null, "Downloading…"))),
   );
 
+  if (!installed.length && !pending.length && !available.length) {
+    out.push(
+      h("p.empty", null, "Your phone didn't offer any to download here. Its speech settings may have more."),
+      h("button.btn", { onclick: () => vt.ask("speechpack") }, "Open speech settings"),
+    );
+  }
   if (available.length) {
     const more = h(
       "details.more",
