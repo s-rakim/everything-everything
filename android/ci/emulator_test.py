@@ -195,6 +195,9 @@ def main():
         time.sleep(4)  # its page draws in a WebView
         shot("1-home")
         check("VoiceType's home screen opens", PKG + "/.MainActivity" in resumed())
+        sh(f"am start -n {PKG}/.MainActivity --es section languages")
+        time.sleep(4)  # the phone answers which languages it has, then the page scrolls to them
+        shot("1b-languages")
 
         print("The bubble, over a chat app", flush=True)
         sh(f"am start-foreground-service -n {PKG}/.BubbleService")

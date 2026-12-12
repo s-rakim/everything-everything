@@ -1,6 +1,6 @@
 import { $, esc, h } from "../shared/dom";
 import { icons } from "../shared/icons";
-import { onEvent, parse, vt, type Dictionary, type Settings, type Status } from "./bridge";
+import { onEvent, parse, vt, type Dictionary, type Languages, type Settings, type Status } from "./bridge";
 import { blobSvg } from "./shape";
 
 const LANGUAGES: [string, string][] = [
@@ -185,7 +185,10 @@ function saveSettings(): void {
   for (const [sel, key] of toggles) (settings[key] as boolean) = $<HTMLInputElement>(sel).checked;
   vt.saveSettings(JSON.stringify(settings));
 }
-lang.addEventListener("change", saveSettings);
+lang.addEventListener("change", () => {
+  saveSettings();
+  renderLanguages();
+});
 for (const [sel] of toggles) $(sel).addEventListener("change", saveSettings);
 
 // ---- dictionary ----------------------------------------------------------------------------------
@@ -305,6 +308,111 @@ function renderCommands(): void {
 }
 $("#find").addEventListener("input", renderCommands);
 
+// ---- downloaded languages --------------------------------------------------------------------------
+let langs: Languages | null = null;
+let names: Intl.DisplayNames | null = null;
+try {
+  names = new Intl.DisplayNames([navigator.language], { type: "language" });
+} catch {
+  names = null;
+}
+
+function langName(tag: string): string {
+  const listed = LANGUAGES.find(([code]) => code.toLowerCase() === tag.toLowerCase());
+  if (listed) return listed[1];
+  try {
+    const name = names?.of(tag);
+    if (name) return name[0].toUpperCase() + name.slice(1);
+  } catch {
+    /* not a tag Intl knows */
+  }
+  return tag;
+}
+
+const sameLang = (a: string, b: string): boolean => a.toLowerCase().replace(/_/g, "-") === b.toLowerCase().replace(/_/g, "-");
+const inUse = (): string => settings.language || navigator.language;
+
+function useLanguage(tag: string): void {
+  if (![...lang.options].some((o) => o.value === tag)) lang.append(h("option", { value: tag }, langName(tag)));
+  lang.value = tag;
+  saveSettings();
+  renderLanguages();
+}
+
+function langRow(tag: string, action: HTMLElement | null): HTMLElement {
+  return h("div.lang", null, h("span.label", null, h("b", null, langName(tag)), h("small", null, tag)), action);
+}
+
+function renderLanguages(): void {
+  const list = $("#lang-list");
+  if (!langs) return;
+  if (!langs.ok) {
+    const why =
+      langs.reason === "old"
+        ? "This version of Android doesn't tell apps which languages are downloaded. You can see them, and download more, in your phone's speech settings."
+        : langs.reason === "none"
+          ? "This phone can't recognise speech on the device itself, so it has no languages to download here. VoiceType still asks its recogniser to work offline when it can."
+          : "Your phone's recogniser didn't answer.";
+    list.replaceChildren(
+      h("p.empty", null, why),
+      langs.reason === "error"
+        ? h("button.btn", { onclick: () => vt.languages() }, "Try again")
+        : h("button.btn", { onclick: () => vt.ask("speechpack") }, "Open speech settings"),
+    );
+    return;
+  }
+  const installed = [...new Set(langs.installed)];
+  const pending = langs.pending.filter((t) => !installed.some((i) => sameLang(i, t)));
+  const available = langs.available.filter((t) => ![...installed, ...pending].some((i) => sameLang(i, t)));
+  const current = inUse();
+  const out: HTMLElement[] = [];
+
+  // "Same as phone" counts any variant of the phone's language; a language picked by hand must match exactly
+  const base = (t: string): string => t.split(/[-_]/)[0].toLowerCase();
+  const active =
+    installed.find((t) => sameLang(t, current)) ??
+    (settings.language ? undefined : installed.find((t) => base(t) === base(current)));
+  if (!active) {
+    const canGet = available.find((t) => sameLang(t, current));
+    const coming = pending.some((t) => sameLang(t, current));
+    out.push(
+      h(
+        coming ? "div.lang-warn.soft" : "div.lang-warn",
+        null,
+        h("span", null, coming ? `${langName(current)} is downloading.` : `${langName(current)} isn't downloaded, so dictating in it may not work offline.`),
+        canGet ? h("button.btn", { onclick: () => vt.download(canGet) }, "Download") : null,
+      ),
+    );
+  }
+
+  out.push(
+    ...(installed.length
+      ? installed.map((t) =>
+          langRow(
+            t,
+            t === active
+              ? h("span.badge", null, "In use")
+              : h("button.btn", { onclick: () => useLanguage(t) }, "Use"),
+          ),
+        )
+      : [h("p.empty", null, "None downloaded yet.")]),
+    ...pending.map((t) => langRow(t, h("span.badge.soft", null, "Downloading…"))),
+  );
+
+  if (available.length) {
+    const more = h(
+      "details.more",
+      null,
+      h("summary", null, `Download another language (${available.length})`),
+      ...available
+        .sort((a, b) => langName(a).localeCompare(langName(b)))
+        .map((t) => langRow(t, h("button.btn", { onclick: () => vt.download(t) }, "Download"))),
+    );
+    out.push(more);
+  }
+  list.replaceChildren(...out);
+}
+
 // ---- going to a section ------------------------------------------------------------------------------
 function goTo(section: string): void {
   const card = document.getElementById(section === "help" ? "commands" : section);
@@ -319,10 +427,16 @@ onEvent((e) => {
   if (e.type === "status") refresh();
   else if (e.type === "dictionary-changed") loadDict();
   else if (e.type === "show") goTo(e.section);
+  else if (e.type === "languages") {
+    langs = e;
+    renderLanguages();
+  }
+  if (e.type === "status") vt.languages(); // back from the phone's settings, maybe with a new download
 });
 
 refresh();
 loadDict();
 renderCommands();
+vt.languages();
 const start = new URLSearchParams(location.search).get("section");
 if (start) setTimeout(() => goTo(start), 60);

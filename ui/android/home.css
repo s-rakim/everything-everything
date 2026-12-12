@@ -349,6 +349,75 @@ mark {
   border-radius: 3px;
 }
 
+/* --- downloaded languages --- */
+.langs {
+  display: grid;
+}
+.langs > .btn {
+  justify-self: start;
+  margin-top: 10px;
+}
+.lang {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line-2);
+}
+.langs > .lang:first-child,
+.lang-warn + .lang {
+  border-top: 0;
+}
+.lang .btn {
+  height: 34px;
+}
+.badge {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--blue-700);
+  background: var(--blue-50);
+  border: 1px solid var(--blue-200);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+.badge.soft {
+  color: var(--ink-2);
+  background: none;
+}
+.lang-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--danger-50);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.lang-warn.soft {
+  background: var(--blue-50);
+}
+.lang-warn .btn {
+  height: 34px;
+  flex: none;
+}
+.more {
+  margin-top: 6px;
+  border-top: 1px solid var(--line-2);
+}
+.more summary {
+  padding: 12px 0 4px;
+  color: var(--blue-600);
+  font-weight: 600;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+
 footer {
   text-align: center;
   color: var(--ink-3);

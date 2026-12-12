@@ -14,6 +14,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.View
@@ -24,6 +26,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
@@ -205,9 +208,9 @@ class MainActivity : Activity() {
         for (i in intents) if (runCatching { startActivity(i) }.isSuccess) return
     }
 
-    /** Asks the phone to download its offline speech model for the chosen language. */
-    private fun speechPack() {
-        val lang = prefs.language.ifEmpty { Locale.getDefault().toLanguageTag() }
+    /** Asks the phone to download its offline speech model for a language (the chosen one if none is given). */
+    private fun speechPack(language: String? = null) {
+        val lang = language?.takeIf { it.isNotBlank() } ?: prefs.language.ifEmpty { Locale.getDefault().toLanguageTag() }
         if (Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
             val asked = runCatching {
                 val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
@@ -229,6 +232,50 @@ class MainActivity : Activity() {
         )
     }
 
+    /**
+     * Which languages the phone can recognise without the internet: downloaded, downloading,
+     * and the ones it could download. Android only says from version 13, and only for an
+     * on-device recogniser. Answers with a "languages" event.
+     */
+    private fun languages() {
+        fun answer(o: JSONObject) = event(o.put("type", "languages"))
+        if (Build.VERSION.SDK_INT < 33) return answer(JSONObject().put("ok", false).put("reason", "old"))
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            return answer(JSONObject().put("ok", false).put("reason", "none"))
+        }
+        val r = runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(this) }.getOrNull()
+            ?: return answer(JSONObject().put("ok", false).put("reason", "none"))
+        var done = false
+        fun finish(o: JSONObject) {
+            if (done) return
+            done = true
+            runCatching { r.destroy() }
+            answer(o)
+        }
+        val asked = runCatching {
+            r.checkRecognitionSupport(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
+                mainExecutor,
+                object : RecognitionSupportCallback {
+                    override fun onSupportResult(s: RecognitionSupport) {
+                        finish(
+                            JSONObject().put("ok", true)
+                                .put("installed", JSONArray(s.installedOnDeviceLanguages))
+                                .put("pending", JSONArray(s.pendingOnDeviceLanguages))
+                                .put("available", JSONArray(s.supportedOnDeviceLanguages)),
+                        )
+                    }
+
+                    override fun onError(error: Int) {
+                        finish(JSONObject().put("ok", false).put("reason", "error"))
+                    }
+                },
+            )
+        }.isSuccess
+        if (!asked) finish(JSONObject().put("ok", false).put("reason", "error"))
+        else main.postDelayed({ finish(JSONObject().put("ok", false).put("reason", "error")) }, 8000)
+    }
+
     inner class Bridge {
         @JavascriptInterface
         fun status(): String = this@MainActivity.status()
@@ -242,6 +289,19 @@ class MainActivity : Activity() {
         fun bubble(show: Boolean) {
             main.post {
                 if (show) BubbleService.show(this@MainActivity) else BubbleService.hide(this@MainActivity)
+            }
+        }
+
+        @JavascriptInterface
+        fun languages() {
+            main.post { this@MainActivity.languages() }
+        }
+
+        @JavascriptInterface
+        fun download(language: String) {
+            main.post {
+                speechPack(language)
+                main.postDelayed({ this@MainActivity.languages() }, 2000)
             }
         }
 

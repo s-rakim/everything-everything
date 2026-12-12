@@ -13,7 +13,13 @@ export type VtEvent =
   | { type: "panel"; open: boolean }
   | { type: "status" }
   | { type: "show"; section: string }
-  | { type: "dictionary-changed" };
+  | { type: "dictionary-changed" }
+  | Languages;
+
+/** What the phone can recognise offline. Android only says from version 13. */
+export type Languages =
+  | { type: "languages"; ok: true; installed: string[]; pending: string[]; available: string[] }
+  | { type: "languages"; ok: false; reason: "old" | "none" | "error" };
 
 export interface Status {
   mic: boolean;
@@ -63,6 +69,8 @@ interface Native {
   dictionary(): string;
   saveDictionary(json: string): void;
   commands(): string;
+  languages(): void; // answers with a "languages" event
+  download(language: string): void;
 }
 
 declare global {
@@ -162,6 +170,17 @@ function standIn(): Native {
       store("dictionary") ??
       JSON.stringify({ words: ["McAllister", "Nguyen", "VoiceType"], swaps: [["my email", "sam@example.com"]] }),
     saveDictionary: (json) => void store("dictionary", json),
+    languages() {
+      const langs = JSON.parse(store("langs") ?? '{"installed":["en-US"],"pending":[],"available":["en-GB","fr-FR","de-DE","es-ES","hi-IN","ja-JP"]}');
+      setTimeout(() => emit({ type: "languages", ok: true, ...langs }), 200);
+    },
+    download(language) {
+      const langs = JSON.parse(store("langs") ?? '{"installed":["en-US"],"pending":[],"available":["en-GB","fr-FR","de-DE","es-ES","hi-IN","ja-JP"]}');
+      langs.pending.push(language);
+      langs.available = langs.available.filter((l: string) => l !== language);
+      store("langs", JSON.stringify(langs));
+      this.languages();
+    },
     commands: () =>
       JSON.stringify([
         { title: "Writing", rows: [["new line  ·  new paragraph", "line break / blank line"], ["send  ·  send it", "taps the app's Send button"]] },
