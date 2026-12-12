@@ -67,7 +67,7 @@ The bubble sits at the edge of the screen over whatever app you're in. Tap into 
 
 While it listens, the bubble pulses with your voice and shows the words it's hearing. Each time you pause they go into the text box. Say **"send it"** to press the app's Send button. Everything in the command list below works on the phone too, apart from keyboard shortcuts and bold/italic, which Android apps don't take from outside. The full phone list is under **Commands** in the bubble's panel.
 
-Where the phone can recognise speech on the device itself (most phones on Android 12 or newer), VoiceType always uses that, so nothing you say leaves the phone. On other phones it asks the phone's recogniser to work offline: download the offline pack for your language (step 3 above) so it doesn't fall back to an online service.
+Where the phone can recognise speech on the device itself (most phones on Android 12 or newer), VoiceType uses that, so nothing you say leaves the phone. If that recogniser doesn't have your language, VoiceType tries a close one you've downloaded (English US for English Nigeria, say), and failing that hands over to the phone's regular recogniser, asked to work offline. The same goes for phones with no on-device recogniser. Either way, download the offline pack for your language (VoiceType › Downloaded languages) so it doesn't fall back to an online service.
 
 ### Things you can say
 

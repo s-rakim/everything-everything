@@ -7,13 +7,19 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import java.util.Locale
 
 /**
  * Keeps the phone's own speech recogniser listening until told to stop. Uses the
  * on-device recogniser where the phone has one (Android 12+), asks for offline
  * recognition everywhere else, and quietly restarts after each pause in speech.
+ * If the on-device recogniser turns the language down, it first tries a close
+ * language the phone has downloaded (English US for English Nigeria, say), then
+ * the phone's regular recogniser, still asked to work offline.
  * Must be used from the main thread.
  */
 class Listener(private val context: Context, private val events: Events) : RecognitionListener {
@@ -27,17 +33,22 @@ class Listener(private val context: Context, private val events: Events) : Recog
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
-    private var language = ""
+    private var language = "" // what the user picked; "" is the phone's language
+    private var spoken = "" // what the recogniser is actually asked for
+    private var matchTried = false
+    private var skipOnDevice = false
     private var onDevice = false
     private var active = false
     private var softErrors = 0
     private var lastLevel = 0L
-    private var downloadAsked = false
 
     val isOnDevice: Boolean get() = onDevice
 
     fun start(lang: String) {
         language = lang
+        spoken = lang
+        matchTried = false
+        skipOnDevice = false
         active = true
         softErrors = 0
         if (recognizer == null) create()
@@ -61,7 +72,7 @@ class Listener(private val context: Context, private val events: Events) : Recog
 
     private fun create() {
         runCatching { recognizer?.destroy() }
-        onDevice = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        onDevice = !skipOnDevice && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         recognizer = if (onDevice) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         } else {
@@ -76,7 +87,7 @@ class Listener(private val context: Context, private val events: Events) : Recog
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        if (language.isNotEmpty()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+        if (spoken.isNotEmpty()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, spoken)
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
         putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
         if (Build.VERSION.SDK_INT >= 33) {
@@ -158,12 +169,8 @@ class Listener(private val context: Context, private val events: Events) : Recog
                     "Your phone's speech recogniser wants the internet for this. Get the offline speech pack " +
                         "for your language (VoiceType › Offline speech), then try again.",
                 )
-            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
-                fail("Your phone can't recognise this language offline. Pick another one in VoiceType's settings.")
-            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
-                askForDownload()
-                fail("The offline speech pack for this language isn't on the phone yet. Download it, then try again.")
-            }
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                languageTrouble(error)
             SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> soft(300, fresh = true)
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> soft(500, fresh = softErrors > 2)
             SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> soft(1500)
@@ -171,6 +178,63 @@ class Listener(private val context: Context, private val events: Events) : Recog
             else -> soft(250, fresh = softErrors > 3)
         }
     }
+
+    /** The language was turned down: try a close downloaded one, then the regular recogniser, then give up. */
+    private fun languageTrouble(error: Int) {
+        val r = recognizer
+        if (onDevice && !matchTried && Build.VERSION.SDK_INT >= 33 && r != null) {
+            matchTried = true
+            val asked = runCatching {
+                r.checkRecognitionSupport(
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
+                    context.mainExecutor,
+                    object : RecognitionSupportCallback {
+                        override fun onSupportResult(s: RecognitionSupport) {
+                            if (!active) return
+                            val pick = closest(s.installedOnDeviceLanguages)
+                            if (pick != null && !same(pick, spoken)) {
+                                spoken = pick
+                                later(60)
+                            } else {
+                                giveUpOnDevice(error)
+                            }
+                        }
+
+                        override fun onError(e: Int) {
+                            if (active) giveUpOnDevice(error)
+                        }
+                    },
+                )
+            }.isSuccess
+            if (asked) return
+        }
+        giveUpOnDevice(error)
+    }
+
+    private fun giveUpOnDevice(error: Int) {
+        if (onDevice) {
+            skipOnDevice = true
+            spoken = language
+            later(60, fresh = true)
+            return
+        }
+        if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+            fail("The offline speech pack for this language isn't on the phone yet. Download it under VoiceType › Downloaded languages, then try again.")
+        } else {
+            fail("Your phone can't recognise this language offline. Pick one it has under VoiceType › Downloaded languages.")
+        }
+    }
+
+    /** The downloaded language nearest to the one wanted: the same one, or, for "same as phone", any variant of it. */
+    private fun closest(installed: List<String>): String? {
+        val want = language.ifEmpty { Locale.getDefault().toLanguageTag() }
+        installed.firstOrNull { same(it, want) }?.let { return it }
+        if (language.isNotEmpty()) return null // picked by hand: don't swap UK spelling for US behind your back
+        val base = want.split('-', '_')[0]
+        return installed.firstOrNull { it.split('-', '_')[0].equals(base, ignoreCase = true) }
+    }
+
+    private fun same(a: String, b: String) = a.replace('_', '-').equals(b.replace('_', '-'), ignoreCase = true)
 
     private fun soft(ms: Long, fresh: Boolean = false) {
         softErrors += 1
@@ -185,11 +249,5 @@ class Listener(private val context: Context, private val events: Events) : Recog
         active = false
         events.onLevel(0f)
         events.onTrouble(message)
-    }
-
-    private fun askForDownload() {
-        if (downloadAsked || Build.VERSION.SDK_INT < 33 || !onDevice) return
-        downloadAsked = true
-        runCatching { recognizer?.triggerModelDownload(intent()) }
     }
 }
