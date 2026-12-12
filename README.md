@@ -78,7 +78,8 @@ Say a command on its own, with a short pause before and after. Punctuation and s
 | Say | What happens |
 |---|---|
 | "new line" · "new paragraph" | line break / blank line |
-| "press enter" · "press tab" | presses the key. Enter sends a WhatsApp message |
+| "send it" · "send message" | sends the message. On the phone it taps the app's Send button; on a computer it presses Enter, which sends in WhatsApp, Teams, Slack and most chat apps |
+| "press enter" · "press tab" | presses the key. In a box that takes several lines (like WhatsApp's), Enter on the phone starts a new line |
 | "spell bravo oscar bravo" · "spell capital b o b" | types the letters exactly: "bob", "Bob" |
 | "uppercase john" · "all caps nasa" | types one word in that case: "John", "NASA" |
 | "caps lock on" / "off" · "title lock on" / "off" | everything in CAPITALS / Every Word Capitalised until you turn it off |
@@ -125,6 +126,19 @@ Whisper already punctuates as you talk, so everyday words like "comma", "period"
 | "select all" | selects everything |
 
 Selecting works on what you've dictated since you started talking. VoiceType doesn't read your document, so if you click somewhere or type yourself it lets go of that and won't guess. Case and format commands then work on whatever you've selected with the mouse.
+
+**Kiswahili na Sheng**
+
+Pick **Swahili** in Settings on Windows, or **Kiswahili (Kenya)** on the phone. No speech recogniser knows Sheng or street slang as a language of its own, but the Kenyan Swahili one copes with a lot of mixed Swahili, Sheng and English. Add the slang words you use to your dictionary so they're spelled your way.
+
+| Sema | What happens |
+|---|---|
+| "tuma" · "tuma hiyo" · "sendi" · "send hio" | sends, like "send it" |
+| "futa hiyo" · "futa hio" | removes what you just said, like "scratch that" |
+| "mstari mpya" · "aya mpya" | new line / new paragraph |
+| "alama ya kuuliza" · "alama ya mshangao" | ? ! |
+| "nukta" · "koma" | . , (with everyday words as punctuation turned on) |
+| "acha kusikiliza" | stops listening |
 
 **Keys, shortcuts, apps**
 

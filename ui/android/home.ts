@@ -21,6 +21,8 @@ const LANGUAGES: [string, string][] = [
   ["pl-PL", "Polski"],
   ["tr-TR", "Türkçe"],
   ["ru-RU", "Русский"],
+  ["sw-KE", "Kiswahili (Kenya)"],
+  ["sw-TZ", "Kiswahili (Tanzania)"],
   ["hi-IN", "हिन्दी"],
   ["ja-JP", "日本語"],
   ["ko-KR", "한국어"],

@@ -255,6 +255,13 @@ pub fn parse(raw: &str) -> Option<Cmd> {
     if rx!(r"restore (?:that|this)").is_match(s) {
         return Some(Cmd::Restore);
     }
+    // Kiswahili and Sheng
+    if rx!(r"futa (?:hiyo|hio|hii|hizo|hiyo yote)").is_match(s) {
+        return Some(Cmd::Scratch(1));
+    }
+    if rx!(r"(?:acha|wacha|simamisha) kusikiliza").is_match(s) {
+        return Some(Cmd::Ui("stop"));
+    }
     if rx!(r"undo (?:that|this|dictation)").is_match(s) {
         return Some(Cmd::Undo);
     }
@@ -330,7 +337,7 @@ pub fn parse(raw: &str) -> Option<Cmd> {
     if rx!(r"(?:press |hit )?(?:enter|return)|new message line").is_match(s) {
         return Some(Cmd::Key("enter"));
     }
-    if rx!(r"(?:press |hit )?send(?: it| that| this| message| the message)?").is_match(s) {
+    if rx!(r"(?:press |hit )?send(?: it| that| this| message| the message)?|(?:tuma|sendi|send)(?: tu)?(?: hiyo| hio| hii| ujumbe| message| msg| sasa| basi)?|ipeleke|peleka hiyo").is_match(s) {
         return Some(Cmd::Key("send"));
     }
     if let Some(m) = rx!(r"(?:go|jump|move) to (?:the )?(end|bottom|start|beginning|top)(?: of (?:the )?(?:text|message|document|page))?").captures(s) {
@@ -379,6 +386,14 @@ pub fn help() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
             ("ampersand  ·  plus sign  ·  equals sign  ·  em dash", "&  +  =  —"),
             ("2 plus 2 equals 4  ·  6 times 7", "maths between numbers"),
             ("smiley face", ":)"),
+        ]),
+        ("Kiswahili na Sheng", vec![
+            ("tuma  ·  tuma hiyo  ·  sendi  ·  send hio", "taps Send, like “send it”"),
+            ("futa hiyo  ·  futa hio", "removes what you just said, like “scratch that”"),
+            ("mstari mpya  ·  aya mpya", "new line / new paragraph"),
+            ("alama ya kuuliza  ·  alama ya mshangao", "?  !"),
+            ("nukta  ·  koma", ". ,  when “say punctuation” is on"),
+            ("acha kusikiliza", "stops listening"),
         ]),
         ("Fixing mistakes", vec![
             ("scratch that  ·  delete that", "removes what you just said, or the selected text"),
@@ -437,6 +452,12 @@ mod tests {
     fn phone_extras() {
         assert_eq!(parse("Send it."), Some(Cmd::Key("send")));
         assert_eq!(parse("press enter"), Some(Cmd::Key("enter")));
+        for p in ["tuma", "Tuma hiyo.", "sendi", "send hio", "tuma ujumbe"] {
+            assert_eq!(parse(p), Some(Cmd::Key("send")), "{p}");
+        }
+        assert_eq!(parse("futa hio"), Some(Cmd::Scratch(1)));
+        assert_eq!(parse("acha kusikiliza"), Some(Cmd::Ui("stop")));
+        assert_eq!(parse("tuma pesa kwa mama"), None);
         assert_eq!(parse("go to the end"), Some(Cmd::Move("end", 1)));
         assert_eq!(parse("press control c"), Some(Cmd::NotHere(NO_COMBOS)));
         assert_eq!(parse("press backspace 3 times"), Some(Cmd::Backspace(3)));

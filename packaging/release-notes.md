@@ -12,7 +12,14 @@ Windows may show **"Windows protected your PC"**. That's because the installer i
 
 On Android 13 and newer, turning on *Typing* may be blocked as a "restricted setting" because the app didn't come from the Play Store. Open **App info**, tap **⋮ → Allow restricted settings**, and switch it on again.
 
-## What's new in 0.4.1
+## What's new in 0.4.2
+
+- **Kiswahili na Sheng.** Pick Kiswahili (Kenya) or Kiswahili (Tanzania) on the phone, or Swahili on Windows. Commands work in Swahili and Sheng too: "tuma" or "sendi" to send, "futa hiyo" to take back what you said, "mstari mpya" for a new line, "alama ya kuuliza" for a question mark. No recogniser knows Sheng as a language of its own, but the Kenyan Swahili one copes with a lot of mixed Swahili, Sheng and English.
+- **A send command on Windows.** "Send it" or "tuma" presses Enter, which sends in WhatsApp, Teams, Slack and most chat apps.
+- **Fixed "Message" being typed in front of your words in WhatsApp** on Android. WhatsApp reports its grey placeholder as real text, and VoiceType now knows to ignore it.
+- **"Press enter" makes a new line in WhatsApp** on Android, like the Enter key on your keyboard. Before, it did nothing there. To send, say "send it" or "tuma".
+
+## In 0.4.1
 
 - **Downloaded languages on Android.** At the bottom of VoiceType's home screen you can now see which languages your phone can recognise with no internet, download more, and switch between them. If the language you dictate in isn't downloaded, it tells you.
 - **Fixed "can't recognise this language offline" on Android.** Some phones' offline recognisers turned down the phone's own language (English Nigeria, say). VoiceType now uses a close language you've downloaded, like English US, and only stops if nothing fits.

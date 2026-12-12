@@ -227,8 +227,12 @@ object Dictation : Listener.Events {
             return
         }
 
-        val hint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
         val raw = node.text?.toString()
+        // An empty box reports its placeholder ("Message") as its text. Most apps flag that, but some,
+        // WhatsApp among them, don't, so also treat text that's exactly the box's hint as empty.
+        val hintText = if (Build.VERSION.SDK_INT >= 26) node.hintText?.toString()?.trim() else null
+        val hint = Build.VERSION.SDK_INT >= 26 &&
+            (node.isShowingHintText || (!hintText.isNullOrEmpty() && raw?.trim() == hintText))
         val canSet = node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
         val text = if (hint) "" else raw.orEmpty()
         val readable = canSet && (raw != null || hint)
@@ -304,7 +308,9 @@ object Dictation : Listener.Events {
 
     private fun key(node: AccessibilityNodeInfo, res: JSONObject, canSet: Boolean, rich: Boolean): Boolean =
         when (res.optString("key")) {
-            "enter" -> imeEnter(node) || edit(node, res, canSet, rich)
+            // a box that holds several lines (WhatsApp's) takes Enter as a new line, like the keyboard's Enter
+            // key does; asking Android to "press Enter" there says yes and does nothing
+            "enter" -> if (node.isMultiLine) edit(node, res, canSet, rich) else imeEnter(node) || edit(node, res, canSet, rich)
             "send" -> clickSend(node) || imeEnter(node) || run {
                 say("warn", "Couldn't find a Send button here.")
                 true

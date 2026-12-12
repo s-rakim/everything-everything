@@ -333,3 +333,18 @@ def _fresh(spoken_punct=False):
 
     b = TextBox()
     return Editor(b, commands=True, spoken_punct=spoken_punct, system=FakeSystem(), mac=False), b
+
+
+def test_kiswahili_and_sheng():
+    from voicetype.commands import parse
+    from voicetype.formatting import render, tokenize
+
+    for phrase in ("tuma", "Tuma hiyo.", "sendi", "send hio", "tuma ujumbe", "send it"):
+        c = parse(phrase)
+        assert c and c.action == "keys" and c.arg == ((), "enter"), phrase
+    assert parse("futa hiyo").action == "scratch"
+    assert parse("acha kusikiliza").arg == "stop"
+    assert parse("tuma pesa kwa mama") is None  # a sentence, not a command
+    assert tokenize("habari yako alama ya kuuliza mstari mpya poa", spoken_punct=True) == [
+        ("text", "habari yako", None), ("sym", "?", "close"), ("break", "\n", None), ("text", "poa", None)]
+    assert render(tokenize("sawa koma tutaonana nukta", spoken_punct=True), cap=True) == [("text", "Sawa, tutaonana.")]

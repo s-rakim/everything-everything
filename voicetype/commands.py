@@ -201,6 +201,14 @@ def parse(raw, mac=None):
     if m := fm(r"(?:s?cratch|scrap|scratched|delete|remove) (?:that|this)(?: (\w+)(?: times?)?)?"):
         n = count_of(m.group(1))
         return Command("scratch", count=n) if n else None
+    # Kiswahili and Sheng
+    if fm(r"futa (?:hiyo|hio|hii|hizo|hiyo yote)"):
+        return Command("scratch", count=1)
+    if fm(r"(?:acha|wacha|simamisha) kusikiliza"):
+        return Command("ui", "stop")
+    # "send it": in chat apps on a computer, Enter sends
+    if fm(r"(?:press |hit )?send(?: it| that| this| message| the message)?|(?:tuma|sendi|send)(?: tu)?(?: hiyo| hio| hii| ujumbe| message| msg| sasa| basi)?|ipeleke|peleka hiyo"):
+        return Command("keys", ((), "enter"))
     if fm(r"restore (?:that|this)"):
         return Command("restore")
     if fm(r"undo (?:that|this|dictation)"):
@@ -269,7 +277,8 @@ def parse(raw, mac=None):
 HELP = [
     ("Writing", [
         ("new line  ·  new paragraph", "line break / blank line"),
-        ("press enter  ·  press tab", "presses the key (Enter sends a WhatsApp message)"),
+        ("send it  ·  send message", "presses Enter, which sends in WhatsApp, Teams, Slack and most chat apps"),
+        ("press enter  ·  press tab", "presses the key"),
         ("spell b o b  ·  spell bravo oscar bravo", "types letters exactly: “bob”. Say “capital” before a letter for A–Z"),
         ("uppercase john  ·  all caps nasa  ·  lowercase Apple", "types one word in that case"),
         ("caps lock on / off", "WRITES EVERYTHING IN CAPITALS until you turn it off"),
@@ -288,6 +297,14 @@ HELP = [
         ("comma  ·  period  ·  colon  ·  dash  ·  hashtag  ·  dot",
          "plain words like these work when “say punctuation” is on in Settings"),
         ("2 plus 2 equals 4  ·  6 times 7  ·  10 divided by 2", "maths between numbers, also needs “say punctuation”"),
+    ]),
+    ("Kiswahili na Sheng", [
+        ("tuma  ·  tuma hiyo  ·  sendi  ·  send hio", "sends, like “send it”"),
+        ("futa hiyo  ·  futa hio", "removes what you just said, like “scratch that”"),
+        ("mstari mpya  ·  aya mpya", "new line / new paragraph"),
+        ("alama ya kuuliza  ·  alama ya mshangao", "?  !"),
+        ("nukta  ·  koma", ". ,  when “say punctuation” is on"),
+        ("acha kusikiliza", "stops listening"),
     ]),
     ("Fixing mistakes", [
         ("scratch that  ·  delete that", "removes what you just said, or the selected text"),

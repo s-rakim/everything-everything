@@ -55,16 +55,16 @@ SYMBOLS = [
     ("less than symbol|less than sign|less symbol", "<", INFIX, True, False),
     ("greater than symbol|greater than sign|greater symbol", ">", INFIX, True, False),
     ("press apostrophe|apostrophe", "'", JOIN, True, False),
-    ("press question mark|question mark", "?", CLOSE, True, False),
-    ("press exclamation mark|press exclamation point|exclamation mark|exclamation point", "!", CLOSE, True, False),
+    ("press question mark|question mark|alama ya kuuliza", "?", CLOSE, True, False),
+    ("press exclamation mark|press exclamation point|exclamation mark|exclamation point|alama ya mshangao", "!", CLOSE, True, False),
     ("press semicolon|press semi colon|semicolon|semi colon", ";", CLOSE, True, False),
     ("press colon", ":", CLOSE, True, False),
     ("ellipsis|dot dot dot", "...", CLOSE, True, False),
     ("press period|press full stop|press dot", ".", CLOSE, True, False),
     ("press comma", ",", CLOSE, True, False),
     # everyday words: only with "say punctuation" on
-    ("comma", ",", CLOSE, False, False),
-    ("period|full stop", ".", CLOSE, False, False),
+    ("comma|koma|mkato", ",", CLOSE, False, False),
+    ("period|full stop|nukta", ".", CLOSE, False, False),
     ("colon", ":", CLOSE, False, False),
     ("hyphen|dash", "-", JOIN, False, False),
     ("hashtag|hash tag", "#", PREFIX, False, False),
@@ -78,7 +78,7 @@ SYMBOLS = [
     ("to the power of", "^", JOIN, False, True),
 ]
 
-BREAKS = [("new paragraph", "\n\n"), ("new line|newline", "\n")]
+BREAKS = [("new paragraph|aya mpya", "\n\n"), ("new line|newline|mstari mpya", "\n")]
 INLINE_KEYS = [("press enter|press return|hit enter", "enter"), ("press tab", "tab")]
 
 _TRAIL = r"(?P<trail>[,.;:!?]?)"

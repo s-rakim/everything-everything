@@ -61,14 +61,14 @@ const SYMBOLS: &[(&str, &str, Spacing, bool, bool)] = &[
     ("percent sign|percent symbol", "%", Close, true, false),
     ("ampersand|and sign", "&", Infix, true, false),
     ("apostrophe", "'", Join, true, false),
-    ("question mark", "?", Close, true, false),
-    ("exclamation mark|exclamation point", "!", Close, true, false),
+    ("question mark|alama ya kuuliza", "?", Close, true, false),
+    ("exclamation mark|exclamation point|alama ya mshangao", "!", Close, true, false),
     ("semicolon|semi colon", ";", Close, true, false),
     ("ellipsis|dot dot dot", "...", Close, true, false),
     ("smiley face|smiley", ":)", Close, true, false),
     // everyday words: only with "say punctuation" on
-    ("comma", ",", Close, false, false),
-    ("period|full stop", ".", Close, false, false),
+    ("comma|koma|mkato", ",", Close, false, false),
+    ("period|full stop|nukta", ".", Close, false, false),
     ("colon", ":", Close, false, false),
     ("hyphen|dash", "-", Join, false, false),
     ("hashtag|hash tag", "#", Prefix, false, false),
@@ -80,7 +80,7 @@ const SYMBOLS: &[(&str, &str, Spacing, bool, bool)] = &[
     ("equals|is equal to", "=", Infix, false, true),
 ];
 
-const BREAKS: &[(&str, &str)] = &[("new paragraph", "\n\n"), ("new line|newline|next line", "\n")];
+const BREAKS: &[(&str, &str)] = &[("new paragraph|aya mpya", "\n\n"), ("new line|newline|next line|mstari mpya", "\n")];
 
 enum Kind {
     Sym(&'static str, Spacing),
