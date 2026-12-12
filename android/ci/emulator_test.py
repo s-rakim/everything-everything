@@ -7,6 +7,9 @@ its text box reports every change to the log, which is how the checks read it.
 
 CI emulators are slow, so every step waits for the thing it needs (the typing service
 connected, the bubble on screen, the chat box focused) rather than for a fixed time.
+They're also flaky just after boot: the launcher or System UI can stop responding, and
+the "isn't responding" dialog then sits on top of everything and keeps the focus. The
+script turns those dialogs off and, if one got in first, closes the stuck app.
 
     python3 android/ci/emulator_test.py --apk app-release.apk --pad testpad-debug.apk --out shots
 """
@@ -42,13 +45,40 @@ def sh(cmd, check=True):
 
 def wait(fn, timeout, what):
     end = time.time() + timeout
+    look = time.time() + 5
     while True:
         value = fn()
         if value:
             return value
         if time.time() > end:
             raise Failed(f"Gave up waiting for {what} after {timeout} s")
+        if time.time() > look:
+            clear_stuck_dialog()
+            look = time.time() + 5
         time.sleep(0.5)
+
+
+def stuck_dialog():
+    """The process whose "isn't responding" or "keeps stopping" dialog has the focus, if any."""
+    for line in sh("dumpsys window", check=False).splitlines():
+        line = line.strip()
+        if line.startswith("mCurrentFocus="):
+            for title in ("Application Not Responding: ", "Application Error: "):
+                if title in line:
+                    return line.split(title, 1)[1].rstrip("}").strip()
+    return None
+
+
+def clear_stuck_dialog():
+    """Kill the emulator's own stuck app; the system closes its dialog when the process dies.
+    Our two apps get no such help: if one of them is stuck, that's a real failure."""
+    name = stuck_dialog()
+    if not name:
+        return
+    if name.split(":")[0] in (PKG, PAD):
+        raise Failed(f"{name} stopped responding")
+    print(f"    ({name} stopped responding and its dialog took the focus, closing it)", flush=True)
+    sh(f"kill -9 $(pidof {shlex.quote(name)})", check=False)
 
 
 def shot(name):
@@ -143,6 +173,9 @@ def main():
         time.sleep(2)
         adb("wait-for-device")
         wait(lambda: sh("id -u", check=False).strip() == "0", 60, "adb to run as root")
+        # An app that stops responding gets closed quietly instead of covering the screen
+        # with a dialog. The log still records it, and it's printed at the end.
+        sh("settings put global hide_error_dialogs 1", check=False)
         adb("logcat", "-G", "16M", check=False)
         adb("logcat", "-c", check=False)
         print(f"Android {sh('getprop ro.build.version.release').strip()}, "
@@ -206,6 +239,9 @@ def main():
             (OUT / "logcat.txt").write_text(full, encoding="utf-8")
             print("\nVoiceType's log:\n  " + "\n  ".join(log("VoiceType")[-40:]))
             print("Chat app's log:\n  " + "\n  ".join(log("VTPad")[-20:]))
+            stuck = [line for line in full.splitlines() if " ANR in " in line]
+            if stuck:
+                print("Apps that stopped responding:\n  " + "\n  ".join(stuck))
             crashes = adb("logcat", "-d", "-b", "crash", check=False).strip()
             if crashes:
                 print("Crashes:\n" + crashes[-4000:])
