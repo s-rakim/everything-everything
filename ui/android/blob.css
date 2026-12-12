@@ -17,6 +17,9 @@ body {
   position: fixed;
   top: 0;
   left: 0;
+  /* its own size, not the window's: the app sizes the window from this, so taking the
+     window's width would squeeze a new chip into whatever width the window had before */
+  width: max-content;
   display: flex;
   align-items: flex-start;
   gap: 2px;
