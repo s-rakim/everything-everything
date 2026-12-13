@@ -195,9 +195,7 @@ class Engine:
         segments, _ = self.model.transcribe(
             audio,
             language=self.language,
-            # Beam search costs about a third more on a CPU for the same words in almost every
-            # phrase; it's only worth it on a graphics card.
-            beam_size=5 if (self.active_device == "cuda" and not quick) else 1,
+            beam_size=1 if quick or not self._beam_pays() else 5,
             vad_filter=not quick,
             condition_on_previous_text=False,
             initial_prompt=self.prompt,
@@ -210,6 +208,14 @@ class Engine:
                 continue
             parts.append(seg.text.strip())
         return " ".join(p for p in parts if p)
+
+    def _beam_pays(self):
+        """Beam search tries five readings instead of taking the first. On a graphics card it's
+        nearly free; for the Fast and Balanced models it's cheap and they need it (greedy tiny.en
+        heard "speech engine" as "speed-changing"). On Accurate and up, run on the processor, it
+        costs about a third more time for the same words in almost every phrase."""
+        name = (self.model_name or "").lower()
+        return self.active_device == "cuda" or "tiny" in name or "base" in name
 
     def transcribe(self, audio):
         return self._safely(audio, quick=False)

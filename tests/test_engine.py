@@ -70,7 +70,7 @@ def test_broken_gpu_is_caught_at_load(monkeypatch):
     assert e.active_device == "cpu"
 
 
-def test_beam_search_only_on_a_graphics_card():
+def test_beam_search_where_it_pays():
     seen = []
 
     class Model:
@@ -78,10 +78,11 @@ def test_beam_search_only_on_a_graphics_card():
             seen.append(kw["beam_size"])
             return iter([Seg(" hi")]), None
 
-    e = eng.Engine("tiny.en")
-    e.model = Model()
-    for device in ("cpu", "cuda"):
-        e.active_device = device
-        e.transcribe(np.zeros(1600, np.float32))
-        e.preview(np.zeros(1600, np.float32))
-    assert seen == [1, 1, 5, 1]
+    for name in ("small.en", "tiny.en", "base"):
+        e = eng.Engine(name)
+        e.model = Model()
+        for device in ("cpu", "cuda"):
+            e.active_device = device
+            e.transcribe(np.zeros(1600, np.float32))
+            e.preview(np.zeros(1600, np.float32))
+    assert seen == [1, 1, 5, 1] + [5, 1, 5, 1] * 2

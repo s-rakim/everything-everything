@@ -14,7 +14,7 @@ On Android 13 and newer, turning on *Typing* may be blocked as a "restricted set
 
 ## What's new in 0.6.3
 
-- **Faster on slower PCs (Windows).** Your words are written out sooner after you stop talking. The speech model no longer runs its slower search on the processor, which gave the same words in our tests for about a third more time. The live preview on the bar no longer starts as you finish a phrase, and switches itself off on a PC where it would hold your words up. If a PC is still slow with the model you've picked, the bar says so once and suggests a faster one.
+- **Faster on slower PCs (Windows).** Your words are written out sooner after you stop talking. With the Accurate model and up, the speech model no longer runs its slower search on the processor, which gave the same words in our tests for about a third more time. Fast and Balanced keep it: it costs them little and they need it. The live preview on the bar no longer starts as you finish a phrase, and switches itself off on a PC where it would hold your words up. If a PC is still slow with the model you've picked, the bar says so once and suggests a faster one.
 - **Typing never waits on a stuck key.** VoiceType holds back while you're pressing Ctrl, Alt or Shift, so a paste can't turn into a different shortcut. If it missed you letting go of a key, every phrase could wait up to 10 seconds. It now asks Windows directly.
 - The log shows how long each phrase took to write out.
 
