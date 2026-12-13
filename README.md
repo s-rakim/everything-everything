@@ -80,6 +80,23 @@ Start a sentence with **"VoiceType"** and it does something instead of typing. L
 
 Calling someone by name needs *Calls and contacts* in the setup list. Nothing is sent anywhere: the app still has no internet permission, and its log never holds what you said or who you called.
 
+### Private apps
+
+VoiceType stays out of banking, mobile money and payment apps (M-PESA, banks, wallets, PayPal and the like), password managers and authenticators, and the SIM menu and USSD codes where mobile money lives. It also stays off any screen showing a password box, a PIN, a card number, a one-time code or a money message such as an M-PESA balance, and off the lock screen. In those places it won't type, read the screen, tap, open the app by voice, learn, or hand anything to a model or another assistant. There's no switch to turn this off.
+
+The *Private apps* card on the home screen shows which of your apps are kept private this way. You can add any other app there, or say "VoiceType, keep out of this app" while it's open ("VoiceType, you can use this app again" takes it back off; the built-in ones stay).
+
+### Smarter understanding (optional)
+
+VoiceType knows a set list of requests. For the rest, pick one of these on the home screen:
+
+- **Your phone's assistant.** On OPPO, OnePlus and realme phones that's Breeno; on others, whichever app answers the assistant button. VoiceType passes it what you asked and it does it its own way. If the assistant doesn't take typed requests, it opens listening and VoiceType lets go of the microphone so you can say it again. The assistant may send what you say to its maker's servers. Requests about money or passwords are never passed on. Breeno doesn't let other apps use its language model, so this is a hand-over, not Breeno thinking for VoiceType.
+- **A model on the phone.** Qwen2.5 1.5B (1.1 GB, phones with 4 GB of memory or more) or 3B (2.1 GB, 6 GB or more). VoiceType has no internet permission, so your browser downloads the file and you choose it on the home screen; it's checked against the published checksum before it's used. The model looks at the names of the buttons on the screen and suggests what to do, and VoiceType always asks first: "I think you want me to tap Attach, then Gallery. Say yes or no." The guesses you say yes to become examples for next time.
+
+Once the model is in, it learns how you use the phone for three days (change it to a day or a week on the home screen, or say "VoiceType, learn my habits for a week"; "VoiceType, stop learning" stops it). It notes which apps you open and at what time of day, the buttons you tap, and who you talk to in which app, so "call her on the usual app" makes sense to it. It never notes what you type, notifications, numbers, or anything from private apps and screens. A notification is up the whole time it's learning, everything stays on the phone outside backups, and *Forget everything it learned* deletes it.
+
+You can also teach it your own words: "VoiceType, when I say the boss, I mean Jane Wanjiru". After that "VoiceType, call the boss" calls Jane. "VoiceType, forget what the boss means" undoes it.
+
 ### Things you can say
 
 Say a command on its own, with a short pause before and after. Punctuation and symbols also work in the middle of a sentence. The full list is in the app too: say "press help", or open it from the tray or Settings.
@@ -227,7 +244,7 @@ voicetype --download --model medium.en
 - **Speech engine** (`voicetype/`, Python): listens to the mic, cuts speech into phrases at pauses, runs OpenAI's Whisper model through faster-whisper, applies voice commands and your dictionary, and types into the focused window. The Windows app runs it in the background and talks to it in JSON lines over stdin/stdout.
 - **Windows app** (`desktop/src-tauri/`, Rust with Tauri): the bar, the tray icon and the settings windows. It never takes keyboard focus, and if a click somehow does take it, it hands it straight back.
 - **Screens** (`ui/`, TypeScript): the bar, settings, command list and dictionary on Windows; the bubble, its control panel and the home screen on Android.
-- **Android app** (`android/`): the text engine in Rust (`android/core`: commands, punctuation, editing and undo, the same rules as the desktop engine), and a thin layer of Kotlin for what Android only offers to Kotlin and Java: the floating window, the speech recogniser and the accessibility service that types.
+- **Android app** (`android/`): the text engine in Rust (`android/core`: commands, punctuation, editing and undo, the same rules as the desktop engine, plus the assistant's rules, the private-app rules and the prompts for the optional model), and a thin layer of Kotlin for what Android only offers to Kotlin and Java: the floating window, the speech recogniser and the accessibility service that types. The optional model runs on [llama.cpp](https://github.com/ggml-org/llama.cpp), pinned to one version and built for phones by `android/llm/build.py`.
 
 ## Development
 
@@ -245,13 +262,13 @@ python packaging/build.py                    # ~50 MB, model downloads on first 
 python packaging/build.py --model small.en   # ~500 MB, model inside, offline from the start
 ```
 
-Building the Android app needs the Android SDK and NDK, Rust with the Android targets, and `cargo install cargo-ndk`:
+Building the Android app needs the Android SDK and NDK, Rust with the Android targets, `cargo install cargo-ndk`, and CMake for the model runner (llama.cpp is downloaded once; set `LLAMA_CPP_DIR` to use a copy you have, or `VOICETYPE_SKIP_LLM=1` to leave the runner out):
 
 ```
 cd android && ./gradlew assembleRelease
 ```
 
-The workflows in `.github/workflows/` do all of this on every `v*` tag. The Windows one installs the result, has the installed copy download a model the way a new user's would, then opens Notepad and clicks Start, Pause, Resume and Stop on the bar with the real mouse, checking the words land in Notepad and that Notepad keeps the keyboard focus throughout. The Android one boots an emulator, dictates into a small chat app, says "scratch that" and "send it", and checks what ends up in the text box. Both attach their builds to the release.
+The workflows in `.github/workflows/` do all of this on every `v*` tag. The Windows one installs the result, has the installed copy download a model the way a new user's would, then opens Notepad and clicks Start, Pause, Resume and Stop on the bar with the real mouse, checking the words land in Notepad and that Notepad keeps the keyboard focus throughout. The Android one boots an emulator, dictates into a small chat app, says "scratch that" and "send it", and checks what ends up in the text box. It also checks that nothing gets typed into a password box or an app on the private list, and that the model runner loads a tiny model and writes with it. Both attach their builds to the release.
 
 ## License
 

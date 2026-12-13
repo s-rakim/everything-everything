@@ -2,6 +2,8 @@
 //! plus the text box's contents, and gets back exactly what to change.
 
 pub mod assistant;
+pub mod llm;
+pub mod privacy;
 pub mod commands;
 pub mod dictionary;
 pub mod editor;

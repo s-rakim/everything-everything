@@ -457,3 +457,142 @@ footer {
   color: var(--ink-3);
   font-size: 12px;
 }
+
+/* --- smarter understanding --- */
+.choices {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+}
+.choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 10px 4px;
+  border-top: 1px solid var(--line-2);
+}
+.choice:first-child {
+  border-top: 0;
+}
+.choice input {
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  accent-color: var(--blue-500);
+}
+.choice.off {
+  opacity: 0.6;
+}
+.choice select {
+  margin-top: 8px;
+  max-width: 100%;
+}
+.model,
+.learn {
+  display: grid;
+  gap: 8px;
+}
+.model:not(:empty) {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-2);
+}
+.model h3,
+.learn h3 {
+  margin: 4px 0 0;
+}
+.model p,
+.learn p {
+  margin: 0;
+}
+.model-choice,
+.model-ready {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--blue-50);
+}
+.model-ready > span:first-child svg {
+  width: 22px;
+  height: 22px;
+  color: var(--blue-600);
+}
+.model-ready .label {
+  flex: 1;
+}
+.warn {
+  color: var(--danger);
+  font-size: 14px;
+}
+.bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--blue-100);
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--blue-500);
+  transition: width 0.3s;
+}
+.learn-on,
+.learn-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.learned {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--blue-50);
+  font-size: 14px;
+  display: grid;
+  gap: 4px;
+}
+
+/* --- private apps --- */
+.chip.locked {
+  padding-right: 12px;
+  background: var(--white);
+  border-color: var(--line);
+}
+#add-private {
+  margin-top: 10px;
+}
+.picker {
+  margin-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+.picker-list {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line-2);
+  font-size: 15px;
+}
+.pick:first-child {
+  border-top: 0;
+}
+.pick small {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.learn > .btn {
+  justify-self: start;
+}

@@ -161,6 +161,10 @@ def count(text):
     return sum(1 for line in log("VoiceType") if line.strip() == text)
 
 
+def count_in(text):
+    return sum(1 for line in log("VoiceType") if text in line)
+
+
 def prefs_file():
     return sh(f"cat /data/data/{PKG}/shared_prefs/voicetype.xml", check=False)
 
@@ -189,6 +193,7 @@ def main():
     ap.add_argument("--apk", required=True)
     ap.add_argument("--pad", required=True)
     ap.add_argument("--out", default="shots")
+    ap.add_argument("--tiny", help="a tiny model file, to check the model runner works on the phone")
     a = ap.parse_args()
     OUT = Path(a.out)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -265,6 +270,52 @@ def main():
         wait(lambda: ("sent", "Tapped by name") in pad_log(), 20, "Send to be tapped by name")
         check("\"VoiceType, send\" taps the Send button by its name", True)
 
+        print("Private apps and screens", flush=True)
+        # a password box: nothing is typed, whatever is said
+        focused = pad_log().count(("focus", "true"))
+        sh(f"am start -W -S -n {PAD}/.PadActivity --ez password true")
+        wait(lambda: pad_log().count(("focus", "true")) > focused, 30, "the password box to get the cursor")
+        time.sleep(2)
+        kept = count_in("kept out of a private box")
+        boxes = len([1 for kind, _ in pad_log() if kind == "box"])
+        say("one two three four")
+        wait(lambda: count_in("kept out of a private box") > kept, 20, "VoiceType to keep out of the password box")
+        time.sleep(1)
+        check("Nothing is typed into a password box",
+              len([1 for kind, _ in pad_log() if kind == "box"]) == boxes, "the box changed")
+        shot("9-password")
+
+        # "VoiceType, keep out of this app": the chat app joins the private list
+        focused = pad_log().count(("focus", "true"))
+        sh(f"am start -W -S -n {PAD}/.PadActivity")
+        wait(lambda: pad_log().count(("focus", "true")) > focused, 30, "the chat box to get the cursor")
+        time.sleep(2)
+        say("voicetype keep out of this app")
+        wait(lambda: PAD in prefs_file(), 20, "the chat app to be made private")
+        check("\"VoiceType, keep out of this app\" makes the app private", True)
+        kept = count_in("kept out of a private box")
+        say("this should not appear")
+        wait(lambda: count_in("kept out of a private box") > kept, 20, "VoiceType to keep out of the private app")
+        check("Nothing is typed into an app on the private list", box_text() in (None, ""), f"box holds {box_text()!r}")
+        say("voicetype you can use this app again")
+        wait(lambda: PAD not in prefs_file(), 20, "the chat app to come off the private list")
+        say_and_expect("allowed again", "Allowed again", "Typing works again once it's off the list", tries=2)
+        say_and_expect("scratch that", "", "and scratched")
+
+        if a.tiny and Path(a.tiny).exists():
+            print("The model runner", flush=True)
+            uid = sh(f"stat -c %u /data/data/{PKG}").strip()
+            adb("push", a.tiny, "/data/local/tmp/tiny.gguf")
+            dest = f"/data/data/{PKG}/no_backup/tiny.gguf"
+            sh(f"mkdir -p /data/data/{PKG}/no_backup && cp /data/local/tmp/tiny.gguf {dest} && "
+               f"chown {uid}:{uid} {dest} && chmod 600 {dest} && restorecon -F {dest}")
+            sh(f"am start-foreground-service -n {PKG}/.BubbleService --es llmtest {dest}")
+            wait(lambda: said("model runner ok") or said("model runner failed"), 120, "the model runner")
+            check("The model runner loads a model and writes with it", said("model runner ok"))
+            sh(f"rm -f {dest}")
+        else:
+            print("    (no tiny model to check the model runner with)", flush=True)
+
         # contacts saved with emoji: the heart is ignored, and an emoji-only name is found by nickname
         add_contact("Mom \u2764\ufe0f", "0712345678")
         add_contact("\U0001f495\U0001f495", "0722000111", nickname="Babe")
@@ -296,6 +347,12 @@ def main():
         sh(f"am start -n {PKG}/.MainActivity --es section assistant")
         time.sleep(4)
         shot("8-notes")
+        sh(f"am start -n {PKG}/.MainActivity --es section helper")
+        time.sleep(3)
+        shot("10-understanding")
+        sh(f"am start -n {PKG}/.MainActivity --es section private")
+        time.sleep(3)
+        shot("11-private-apps")
 
         print("The control panel", flush=True)
         bubble("panel")

@@ -47,6 +47,7 @@ object Dictation : Listener.Events {
 
     private var mode: String? = null
     private var held = false
+    private var lent = false
     private val sessions = HashMap<String, String>()
 
     /** The bubble's page listens here; the notification follows the state. */
@@ -104,13 +105,14 @@ object Dictation : Listener.Events {
         sessions.clear()
         if (TypingService.instance == null) say("warn", "Typing is off, so I can hear you but can't type. Turn it on in VoiceType.")
         listen()
+        Assistant.warm(ctx)
     }
 
     private fun listen() {
         val ctx = app ?: return
         val l = listener ?: Listener(ctx, this).also { listener = it }
         set(State.LISTENING)
-        if (!held) l.start(prefs?.language.orEmpty())
+        if (!held && !lent) l.start(prefs?.language.orEmpty())
     }
 
     /** Mutes the microphone while VoiceType talks, so it doesn't hear itself. */
@@ -118,7 +120,15 @@ object Dictation : Listener.Events {
         if (on == held) return
         held = on
         if (state != State.LISTENING) return
-        if (on) listener?.stop() else listener?.start(prefs?.language.orEmpty())
+        if (on) listener?.stop() else if (!lent) listener?.start(prefs?.language.orEmpty())
+    }
+
+    /** Lets another assistant (Breeno) use the microphone, and takes it back afterwards. */
+    fun lendMic(on: Boolean) {
+        if (on == lent) return
+        lent = on
+        if (state != State.LISTENING) return
+        if (on) listener?.stop() else if (!held) listener?.start(prefs?.language.orEmpty())
     }
 
     private fun pause() {
@@ -237,8 +247,9 @@ object Dictation : Listener.Events {
             }
             return
         }
-        if (node.isPassword) {
-            say("warn", "VoiceType doesn't type into password boxes.")
+        Privacy.input(app ?: return, node)?.let { why ->
+            Log.i(LOG_TAG, "kept out of a private box")
+            say("warn", Privacy.refusal(why, typing = true))
             return
         }
 
@@ -381,6 +392,11 @@ object Dictation : Listener.Events {
                 val name = parts.first()
                 val pm = ctx.packageManager
                 val launch = parts.drop(1).firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
+                val pkg = launch?.`package` ?: launch?.component?.packageName
+                Privacy.app(ctx, pkg)?.let { why ->
+                    say("warn", Privacy.refusal(why))
+                    return
+                }
                 if (launch == null) {
                     // not installed: its website, when it has one
                     val url = parts.firstOrNull { it.startsWith("https://") }

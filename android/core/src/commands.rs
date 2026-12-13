@@ -144,8 +144,6 @@ const APPS: &[(&str, &str, &str)] = &[
     ("botim", "BOTIM", "im.thebot.messenger"),
     ("zoom", "Zoom", "us.zoom.videomeetings"),
     ("threema", "Threema", "ch.threema.app"),
-    ("mpesa", "M-PESA", "com.safaricom.mpesa.lifestyle|com.safaricom.mpesa"),
-    ("m pesa", "M-PESA", "com.safaricom.mpesa.lifestyle|com.safaricom.mpesa"),
 ];
 
 const TLDS: &str = r"com|org|net|io|ai|app|dev|edu|gov|co dot uk|co|uk|ca|de|fr|us|me|tv|info|ng|za|in|au";
@@ -461,6 +459,9 @@ pub fn help() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
             ("VoiceType, search for cats on YouTube", ""),
             ("VoiceType, pause  ·  next song  ·  volume up  ·  mute", ""),
             ("VoiceType, <any button's name>", "taps it: “VoiceType, Follow back”, “VoiceType, Not now”"),
+            ("VoiceType, keep out of this app  ·  you can use this app again", "adds the app you're in to your private apps, or takes it off"),
+            ("VoiceType, when I say the boss, I mean Jane", "your own words, for any request; “forget what the boss means”"),
+            ("VoiceType, learn my habits for a week  ·  stop learning", "with the downloaded model: learns how you use the phone"),
             ("VoiceType, piga simu Mama", "Kiswahili works too"),
             ("yes  ·  stop  ·  the second one", "answers VoiceType's question, no “VoiceType” needed"),
         ]),

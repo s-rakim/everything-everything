@@ -51,6 +51,9 @@ object Assistant {
 
     private var waiting: Waiting? = null
     private var queue = ArrayDeque<JSONObject>()
+
+    /** What was asked, after "VoiceType": handed on whole when VoiceType doesn't understand it. */
+    private var asked = ""
     private val timeout = Runnable { giveUp() }
     private val countdown = Runnable { confirmed() }
 
@@ -58,8 +61,9 @@ object Assistant {
     fun handle(ctx: Context, phrase: String): Boolean {
         val w = waiting
         if (w != null) return answer(ctx, w, phrase)
-        val res = core(JSONObject().put("op", "parse").put("phrase", phrase)) ?: return false
+        val res = parse(ctx, phrase) ?: return false
         if (!res.optBoolean("addressed")) return false
+        asked = res.optString("rest")
         run(ctx, res.optJSONArray("steps") ?: JSONArray())
         return true
     }
@@ -75,6 +79,10 @@ object Assistant {
 
     private fun core(req: JSONObject): JSONObject? =
         runCatching { JSONObject(Core.assistant(req.toString())) }.getOrNull()
+
+    /** The core's reading of a phrase, with your own words ("the boss") swapped in. */
+    private fun parse(ctx: Context, phrase: String): JSONObject? =
+        core(JSONObject().put("op", "parse").put("phrase", phrase).put("aliases", Prefs(ctx).aliases()))
 
     private fun tell(ctx: Context, text: String, kind: String = "cmd", then: (() -> Unit)? = null) {
         Dictation.show(kind, text)
@@ -98,19 +106,21 @@ object Assistant {
 
     private fun answer(ctx: Context, w: Waiting, phrase: String): Boolean {
         // a fresh "VoiceType, …" replaces whatever was being asked
-        val fresh = core(JSONObject().put("op", "parse").put("phrase", phrase))
+        val fresh = parse(ctx, phrase)
         if (fresh?.optBoolean("addressed") == true && w !is Waiting.Command) {
             val steps = fresh.optJSONArray("steps") ?: JSONArray()
             val first = steps.optJSONObject(0)?.optString("do")
             if (first != null && first != "listening" && first != "unknown") {
                 reset()
+                asked = fresh.optString("rest")
                 run(ctx, steps)
                 return true
             }
         }
         if (w is Waiting.Command) {
             reset()
-            val res = core(JSONObject().put("op", "parse").put("phrase", "voicetype $phrase")) ?: return true
+            val res = parse(ctx, "voicetype $phrase") ?: return true
+            asked = res.optString("rest")
             run(ctx, res.optJSONArray("steps") ?: JSONArray())
             return true
         }
@@ -196,11 +206,45 @@ object Assistant {
         next(ctx)
     }
 
+    /** Steps that look at or touch what's on the screen, so never run on a private one. */
+    private val TOUCHES = setOf("press", "hold", "pick", "choices", "swipe", "scroll", "read_screen", "tap", "search", "open_file", "keys")
+
+    /** Why the screen in front is off limits, or null. */
+    private fun kept(ctx: Context): String? = Privacy.screen(ctx, TypingService.instance?.rootInActiveWindow)
+
     private fun next(ctx: Context) {
         val s = queue.removeFirstOrNull() ?: return
         val done: () -> Unit = { main.postDelayed({ next(ctx) }, 400) }
-        Log.i(LOG_TAG, "assistant: ${s.optString("do")}")
-        when (s.optString("do")) {
+        val kind = s.optString("do")
+        Log.i(LOG_TAG, "assistant: $kind")
+        if (kind in TOUCHES) {
+            val why = kept(ctx)
+            if (why != null) {
+                queue.clear()
+                tell(ctx, Privacy.refusal(why), "warn")
+                return
+            }
+        }
+        when (kind) {
+            "private_app" -> privateApp(ctx, s.optBoolean("on"), done)
+            "say" -> tell(ctx, s.optString("text"), then = done)
+            "teach" -> {
+                val say = s.optString("say").trim()
+                val mean = s.optString("mean").trim()
+                if (say.isEmpty() || mean.isEmpty()) tell(ctx, "Say it like: VoiceType, when I say the boss, I mean Jane.", "warn")
+                else {
+                    Prefs(ctx).teach(say, mean)
+                    MainActivity.learningChanged()
+                    tell(ctx, "OK. When you say $say, I'll take it as $mean.", then = done)
+                }
+            }
+            "untaught" -> {
+                val say = s.optString("say").trim()
+                val gone = Prefs(ctx).unteach(say)
+                MainActivity.learningChanged()
+                tell(ctx, if (gone) "OK, I've forgotten what $say means." else "You hadn't taught me $say.", then = done)
+            }
+            "learn" -> learn(ctx, s.optInt("days"), done)
             "listening" -> {
                 wait(Waiting.Command, 10)
                 tell(ctx, "Yes?")
@@ -264,7 +308,7 @@ object Assistant {
             }
             else -> {
                 queue.clear()
-                tell(ctx, "Sorry, I didn't get that. Say “VoiceType, help” to hear what I can do.", "warn")
+                if (!help(ctx)) tell(ctx, "Sorry, I didn't get that. Say “VoiceType, help” to hear what I can do.", "warn")
             }
         }
     }
@@ -303,6 +347,7 @@ object Assistant {
 
     /** Is the app you're in one that calls? Any app that adds call entries to contacts, or shows a call button. */
     private fun canCall(ctx: Context, pkg: String): Boolean {
+        if (Privacy.app(ctx, pkg) != null) return false
         if (pkg in CHAT_CALLERS || Contacts.addsCalls(ctx, pkg)) return true
         val root = TypingService.instance?.rootInActiveWindow ?: return false
         return root.packageName?.toString() == pkg &&
@@ -400,6 +445,7 @@ object Assistant {
             when {
                 row != null -> confirm(ctx, "$doing $name on $app. Say stop to cancel.") {
                     appCall(ctx, row)
+                    Learner.called(ctx, row.pkg, name)
                     done()
                 }
                 // an app that adds call entries but has none for them: they're not on it
@@ -427,6 +473,7 @@ object Assistant {
             }
             confirm(ctx, "Video calling $name on ${appName(ctx, row.pkg)}. Say stop to cancel.") {
                 appCall(ctx, row)
+                Learner.called(ctx, row.pkg, name)
                 done()
             }
             return
@@ -472,8 +519,9 @@ object Assistant {
         val buttons = if (video) VIDEO_BUTTONS else VOICE_BUTTONS
         val doing = if (video) "Video calling" else "Calling"
         confirm(ctx, "$doing $who on $app. Say stop to cancel.") {
+            Learner.called(ctx, pkg, who)
             val svc = TypingService.instance
-            val root = svc?.rootInActiveWindow
+            val root = svc?.rootInActiveWindow?.takeIf { kept(ctx) == null }
             // already in their chat: just press call
             if (svc != null && root?.packageName?.toString() == pkg &&
                 Screen.find(root, listOf(who), true, screenH(ctx)) != null
@@ -674,6 +722,7 @@ object Assistant {
         }
         queue.clear()
         if (s.optBoolean("guess")) {
+            if (help(ctx)) return@withService
             tell(ctx, "Sorry, I didn't get “$what”, and there's nothing by that name on the screen. Say “VoiceType, help” for ideas.", "warn")
         } else {
             tell(ctx, "I couldn't find $what on this screen.", "warn")
@@ -782,7 +831,7 @@ object Assistant {
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
         if (key == "play_pause") {
             main.postDelayed({
-                if (am.isMusicActive == active) {
+                if (am.isMusicActive == active && kept(ctx) == null) {
                     press(ctx, JSONObject().put("labels", JSONArray(listOf("pause", "play", "pause video", "play video", "resume"))).put("what", "Play or pause"), done)
                 } else done()
             }, 500)
@@ -853,6 +902,143 @@ object Assistant {
         }
     }
 
+    // ---- help with what the rules don't cover ------------------------------------------------------------
+
+    /**
+     * Something VoiceType didn't understand: pass it to the phone's assistant (Breeno) when that's
+     * switched on. Never from a private app, and never a request about money or passwords.
+     * False means nothing took it.
+     */
+    private fun help(ctx: Context): Boolean {
+        val request = asked.trim()
+        if (request.isEmpty()) return false
+        val p = Prefs(ctx)
+        if (p.helper == "model" && Llm.ready(ctx)) {
+            think(ctx, request)
+            return true
+        }
+        if (p.helper != "assistant") return false
+        val a = PhoneAssistant.chosen(ctx) ?: return false
+        val here = currentApp(ctx)
+        if (Privacy.app(ctx, here) != null || Privacy.phrase(request) != null) {
+            tell(ctx, "That's to do with money or passwords, so I won't pass it on to ${a.name}.", "warn")
+            return true
+        }
+        tell(ctx, if (a.text) "Asking ${a.name}." else "Opening ${a.name}. Say it again once it's listening.") {
+            if (!PhoneAssistant.handOver(ctx, a, request)) tell(ctx, "${a.name} wouldn't open.", "warn")
+        }
+        return true
+    }
+
+    /** The names on the screen's buttons, for the model: short labels only, never typed text. */
+    private fun buttons(root: AccessibilityNodeInfo): List<String> {
+        val out = LinkedHashSet<String>()
+        for (n in Screen.all(root, 800)) {
+            if (n.isEditable || n.isPassword || !n.isClickable) continue
+            val l = Screen.label(n).ifEmpty { Screen.all(n, 6).map { Screen.label(it) }.firstOrNull { it.isNotEmpty() }.orEmpty() }
+            if (l.isEmpty() || l.length > 40 || l.count { it.isDigit() } > 2) continue
+            out += l.replace(Regex("\\s+"), " ")
+            if (out.size >= 50) break
+        }
+        return out.toList()
+    }
+
+    private fun promptFor(ctx: Context, request: String, withScreen: Boolean): JSONObject? {
+        val root = if (withScreen) TypingService.instance?.rootInActiveWindow else null
+        val pkg = root?.packageName?.toString()?.takeUnless { TypingService.ignored(ctx, it) }
+        val app = if (pkg != null) JSONObject().put("pkg", pkg).put("name", appName(ctx, pkg)) else JSONObject()
+        return core(
+            JSONObject().put("op", "llm_prompt").put("phrase", request).put("app", app)
+                .put("screen", JSONArray(if (pkg != null && root != null) buttons(root) else emptyList<String>()))
+                .put("learned", Learner.learned(ctx))
+                .put("history", Learner.history(ctx)),
+        )
+    }
+
+    /** Gets the model ready while you start talking, so the first request isn't slow. */
+    fun warm(ctx: Context) {
+        if (Prefs(ctx).helper != "model" || !Llm.ready(ctx)) return
+        promptFor(ctx, "", withScreen = false)?.let { Llm.warm(ctx, it) }
+    }
+
+    /** Asks the downloaded model, then checks its guess with you before doing anything. */
+    private fun think(ctx: Context, request: String) {
+        kept(ctx)?.let { why ->
+            tell(ctx, Privacy.refusal(why), "warn")
+            return
+        }
+        if (Privacy.phrase(request) != null) {
+            tell(ctx, "That's to do with money or passwords, so I'll leave it to you.", "warn")
+            return
+        }
+        val prompt = promptFor(ctx, request, withScreen = true) ?: return
+        Dictation.show("cmd", "Thinking…")
+        Llm.ask(ctx, prompt) { out ->
+            val res = out?.let { core(JSONObject().put("op", "llm_steps").put("output", it)) }
+            val steps = res?.optJSONArray("steps")
+            if (res?.optBoolean("ok") != true || steps == null || steps.length() == 0) {
+                tell(ctx, "Sorry, I didn't get that. Say “VoiceType, help” to hear what I can do.", "warn")
+                return@ask
+            }
+            val only = steps.optJSONObject(0)
+            if (steps.length() == 1 && only?.optString("do") == "say") {
+                tell(ctx, only.optString("text"))
+                return@ask
+            }
+            ask(ctx, "I think you want me to ${res.optString("describe")}. Say yes or no.") {
+                Learner.remember(ctx, request, steps)
+                run(ctx, steps)
+            }
+        }
+    }
+
+    private fun learn(ctx: Context, days: Int, done: () -> Unit) {
+        when {
+            days <= 0 -> {
+                Learner.stop(ctx)
+                tell(ctx, "OK, I've stopped learning.", then = done)
+            }
+            !Llm.ready(ctx) -> {
+                tell(ctx, "Learning goes with the downloaded model. Set it up under Smarter understanding in VoiceType.", "warn")
+                MainActivity.open(ctx, "helper")
+            }
+            else -> {
+                Learner.start(ctx, days)
+                val span = when (days) { 1 -> "a day"; 7 -> "a week"; else -> "$days days" }
+                tell(ctx, "OK, I'll learn how you use your phone for $span. I never look at banking, payment or password apps.", then = done)
+            }
+        }
+    }
+
+    // ---- private apps ------------------------------------------------------------------------------------
+
+    /** "VoiceType, keep out of this app" and "you can use this app again". */
+    private fun privateApp(ctx: Context, on: Boolean, done: () -> Unit) {
+        val pkg = currentApp(ctx)
+        if (pkg == null) {
+            tell(ctx, "Open the app first, then say it again.", "warn")
+            return
+        }
+        val name = appName(ctx, pkg)
+        val p = Prefs(ctx)
+        val built = Privacy.builtIn(ctx, pkg)
+        when {
+            on && built != null -> tell(ctx, "VoiceType already keeps out of $name.", then = done)
+            on -> {
+                p.setPrivate(pkg, name, true)
+                MainActivity.refresh()
+                tell(ctx, "OK. VoiceType will keep out of $name.", then = done)
+            }
+            built != null -> tell(ctx, "$name stays private. VoiceType always keeps out of ${if (built == Privacy.PASSWORDS) "password" else "banking and money"} apps.", "warn")
+            pkg in p.privateApps() -> {
+                p.setPrivate(pkg, name, false)
+                MainActivity.refresh()
+                tell(ctx, "OK, VoiceType can use $name again.", then = done)
+            }
+            else -> tell(ctx, "$name isn't on your private list.", then = done)
+        }
+    }
+
     // ---- the rest ----------------------------------------------------------------------------------------
 
     private fun open(ctx: Context, s: JSONObject, done: () -> Unit) {
@@ -861,6 +1047,17 @@ object Assistant {
         val asked = s.optString("app")
         val launch = pkgs.firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) } ?: findApp(ctx, asked)
         val name = s.optString("name").ifEmpty { asked }
+        val pkg = launch?.`package` ?: launch?.component?.packageName
+        Privacy.app(ctx, pkg)?.let { why ->
+            queue.clear()
+            val label = appName(ctx, pkg!!)
+            tell(ctx, when (why) {
+                Privacy.YOURS -> "You asked me to keep out of $label, so I won't open it."
+                Privacy.PASSWORDS -> "$label keeps passwords, so I won't open it. VoiceType keeps out of password apps."
+                else -> "$label is a money app, so I won't open it. VoiceType keeps out of banking and payment apps."
+            }, "warn")
+            return
+        }
         if (launch == null) {
             val url = s.optString("url").takeIf { it.startsWith("https://") }
             if (url != null && runCatching {

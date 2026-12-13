@@ -2,7 +2,7 @@
 
 **Windows:** get **VoiceType-Setup** from *Assets* below (about 50 MB). Double-click it, tick the options you want, done. No Python, no admin rights. Windows 10 or 11, 64-bit.
 
-**Android:** get **VoiceType-x.y.z.apk** on your phone (about 5 MB), open it and allow your browser to install it. Then open VoiceType and follow its *Get set up* list. Android 8 or newer.
+**Android:** get **VoiceType-x.y.z.apk** on your phone (about 26 MB), open it and allow your browser to install it. Then open VoiceType and follow its *Get set up* list. Android 8 or newer.
 
 The first time the Windows app opens it downloads its speech model, about 480 MB, once. After that it never needs the internet again, and installing over an earlier version keeps the model you already have. On the phone, speech is recognised by the phone itself, set to work offline (on most Android 12+ phones it never leaves the device), and the Android app has no internet permission at all.
 
@@ -12,7 +12,16 @@ Windows may show **"Windows protected your PC"**. That's because the installer i
 
 On Android 13 and newer, turning on *Typing* may be blocked as a "restricted setting" because the app didn't come from the Play Store. Open **App info**, tap **⋮ → Allow restricted settings**, and switch it on again.
 
-## What's new in 0.5.0
+## What's new in 0.6.0
+
+- **Banks, money and passwords are off limits (Android).** VoiceType won't type into, read, tap, open, or learn from banking and mobile money apps (M-PESA included), payment apps, password managers and authenticators, or the SIM menu and USSD codes. The same goes for any screen with a password box, a PIN, a card number, a one-time code or a money message, and for the lock screen. This can't be switched off. The new *Private apps* card shows which of your apps are covered, and you can add others, or say "VoiceType, keep out of this app".
+- **Hand requests to Breeno, or your phone's own assistant.** Under *Smarter understanding*, choose your phone's assistant and anything VoiceType doesn't understand goes to it: Breeno on OPPO, OnePlus and realme, or whatever answers the assistant button on other phones. Requests about money or passwords are never passed on.
+- **Or a model that runs on the phone.** Download Qwen2.5 (1.1 GB or 2.1 GB) in your browser and choose the file in VoiceType; it's checked before use. It reads the buttons on the screen, suggests what to do, and asks before doing it: "I think you want me to tap Attach, then Gallery. Say yes or no."
+- **It learns how you use your phone.** For three days after the model arrives (or a day, or a week), it notes which apps you open and when, the buttons you tap and who you talk to where. Never what you type, notifications, or anything private. There's a notification while it learns, and a button to forget it all.
+- **Your own words.** "VoiceType, when I say the boss, I mean Jane Wanjiru", then "VoiceType, call the boss".
+- The app is bigger (about 26 MB) because it now carries the model runner. The model itself is a separate download, and only if you want it.
+
+## In 0.5.0
 
 - **Ask VoiceType (Android).** Start with "VoiceType" and it does things for you: "VoiceType, call Mom", "open WhatsApp and call Mom", "read the screen", "take a note buy milk", "go back", "what time is it". Without "VoiceType" in front your words are typed as before, so dictating "call mom later" into a chat stays text. Built for anyone who finds the screen hard to use: people with low vision, limited hand movement, or who'd simply rather talk.
 - **It talks back.** VoiceType reads out what it's doing and waits a few seconds before calling, so you can say "stop". Switch it off with *Speak replies* or "VoiceType, be quiet".

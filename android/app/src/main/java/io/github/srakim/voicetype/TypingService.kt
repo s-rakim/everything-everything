@@ -51,14 +51,22 @@ class TypingService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         Log.i(LOG_TAG, "typing service connected")
+        Learner.update(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            Learner.tapped(this, event)
+            return
+        }
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        PhoneAssistant.seen(pkg)
         if (ignored(this, pkg)) return
         foreground = pkg
-        lastUsed[pkg] = System.currentTimeMillis()
+        // banks, payment and password apps leave no trace, not even when they were open
+        if (Privacy.app(this, pkg) == null) lastUsed[pkg] = System.currentTimeMillis()
+        Learner.opened(this, pkg)
     }
 
     override fun onInterrupt() {}

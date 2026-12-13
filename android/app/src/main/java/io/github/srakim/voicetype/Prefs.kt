@@ -54,6 +54,65 @@ class Prefs(context: Context) {
 
     fun deleteLastNote(): String? = deleteNote()
 
+    /**
+     * Help with requests VoiceType's own rules don't understand: "" (none), "assistant" (the
+     * phone's assistant, like Breeno) or "model" (the downloaded model).
+     */
+    var helper: String
+        get() = sp.getString("helper", "") ?: ""
+        set(v) = sp.edit().putString("helper", v).apply()
+
+    /** Which of the phone's assistants to hand requests to. */
+    var assistantApp: String
+        get() = sp.getString("assistant_app", "") ?: ""
+        set(v) = sp.edit().putString("assistant_app", v).apply()
+
+    /** Which downloaded model is in place ("" for none): Llm.CHOICES. */
+    var modelId: String
+        get() = sp.getString("model_id", "") ?: ""
+        set(v) = sp.edit().putString("model_id", v).apply()
+
+    /** Learning how you use the phone until this time (ms); 0 when it isn't. */
+    var learnUntil: Long
+        get() = sp.getLong("learn_until", 0)
+        set(v) = sp.edit().putLong("learn_until", v).apply()
+
+    /** Your own words: "when I say the boss, I mean Jane Wanjiru" -> [{"say", "mean"}]. */
+    fun aliases(): JSONArray = runCatching { JSONArray(sp.getString("aliases", "[]")) }.getOrElse { JSONArray() }
+
+    fun teach(say: String, mean: String) {
+        val a = aliases()
+        val kept = JSONArray()
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (!it.optString("say").equals(say, true)) kept.put(it) }
+        kept.put(JSONObject().put("say", say.take(60)).put("mean", mean.take(120)))
+        sp.edit().putString("aliases", kept.toString()).apply()
+    }
+
+    fun unteach(say: String): Boolean {
+        val a = aliases()
+        val kept = JSONArray()
+        var gone = false
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("say").equals(say, true)) gone = true else kept.put(it) }
+        sp.edit().putString("aliases", kept.toString()).apply()
+        return gone
+    }
+
+    /** Apps you've asked VoiceType to keep out of, on top of the built-in ones: [{"pkg", "name"}]. */
+    fun privateList(): JSONArray = runCatching { JSONArray(sp.getString("private_apps", "[]")) }.getOrElse { JSONArray() }
+
+    fun privateApps(): Set<String> {
+        val a = privateList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("pkg") }.toSet()
+    }
+
+    fun setPrivate(pkg: String, name: String, on: Boolean) {
+        val a = privateList()
+        val kept = JSONArray()
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optString("pkg") != pkg) kept.put(it) }
+        if (on) kept.put(JSONObject().put("pkg", pkg).put("name", name))
+        sp.edit().putString("private_apps", kept.toString()).apply()
+    }
+
     var bubbleY: Int
         get() = sp.getInt("bubble_y", -1)
         set(v) = sp.edit().putInt("bubble_y", v).apply()
@@ -68,6 +127,8 @@ class Prefs(context: Context) {
         .put("commands", commands)
         .put("haptics", haptics)
         .put("speak", speak)
+        .put("helper", helper)
+        .put("assistant_app", assistantApp)
         .toString()
 
     fun saveSettings(json: String) {
@@ -77,6 +138,8 @@ class Prefs(context: Context) {
         commands = o.optBoolean("commands", commands)
         haptics = o.optBoolean("haptics", haptics)
         speak = o.optBoolean("speak", speak)
+        helper = o.optString("helper", helper).takeIf { it in setOf("", "assistant", "model") } ?: helper
+        assistantApp = o.optString("assistant_app", assistantApp)
     }
 
     /** Checks the shape before storing, so a bad save can't break dictation. */

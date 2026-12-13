@@ -1,6 +1,19 @@
 import { $, esc, h } from "../shared/dom";
 import { icons } from "../shared/icons";
-import { onEvent, parse, vt, type Dictionary, type Languages, type Note, type Settings, type Status } from "./bridge";
+import {
+  onEvent,
+  parse,
+  vt,
+  type Dictionary,
+  type Languages,
+  type Learning,
+  type Model,
+  type Note,
+  type PhoneAssistant,
+  type PrivateApp,
+  type Settings,
+  type Status,
+} from "./bridge";
 import { blobSvg } from "./shape";
 
 const LANGUAGES: [string, string][] = [
@@ -183,7 +196,11 @@ const settings = parse<Settings>(vt.settings(), {
   commands: true,
   haptics: true,
   speak: true,
+  helper: "",
+  assistant_app: "",
 });
+settings.helper ??= "";
+settings.assistant_app ??= "";
 const lang = $<HTMLSelectElement>("#lang");
 const known = LANGUAGES.some(([code]) => code === settings.language);
 for (const [code, name] of known ? LANGUAGES : [...LANGUAGES, [settings.language, settings.language] as [string, string]])
@@ -216,6 +233,270 @@ function reloadSettings(): void {
     $<HTMLInputElement>("#speak").checked = s.speak;
   }
 }
+
+// ---- smarter understanding: the phone's assistant or the downloaded model ----------------------------
+let assistants: PhoneAssistant[] = [];
+let model: Model;
+
+function renderHelper(): void {
+  assistants = parse<PhoneAssistant[]>(vt.assistants(), []);
+  model = parse<Model>(vt.model(), { state: "none", ram: 0, native: false, choices: [] });
+  if (settings.assistant_app && !assistants.some((a) => a.pkg === settings.assistant_app)) settings.assistant_app = "";
+  const picked = assistants.find((a) => a.pkg === settings.assistant_app) ?? assistants[0];
+  const name = picked?.name ?? "your phone's assistant";
+  const choose = (helper: Settings["helper"]): void => {
+    settings.helper = helper;
+    if (helper === "assistant" && picked) settings.assistant_app = picked.pkg;
+    vt.saveSettings(JSON.stringify(settings));
+    renderHelper();
+  };
+  const row = (value: Settings["helper"], title: string, why: string, enabled: boolean, extra?: HTMLElement | null) =>
+    h(
+      "label.choice",
+      { class: `choice${enabled ? "" : " off"}` },
+      h("input", {
+        type: "radio",
+        name: "helper",
+        checked: settings.helper === value,
+        disabled: !enabled,
+        onchange: () => choose(value),
+      }),
+      h("span.label", null, h("b", null, title), h("small", null, why), extra ?? null),
+    );
+  const which =
+    assistants.length > 1
+      ? h(
+          "select",
+          {
+            "aria-label": "Which assistant",
+            onchange: (e: Event) => {
+              settings.assistant_app = (e.target as HTMLSelectElement).value;
+              vt.saveSettings(JSON.stringify(settings));
+              renderHelper();
+            },
+          },
+          ...assistants.map((a) => h("option", { value: a.pkg, selected: a.pkg === picked?.pkg }, a.name)),
+        )
+      : null;
+  $("#helpers").replaceChildren(
+    row("", "Nothing", "VoiceType says when it didn't understand.", true),
+    row(
+      "assistant",
+      picked ? `Hand it to ${name}` : "Hand it to the phone's assistant",
+      picked
+        ? `${name} gets the request and does it its own way.${picked.text ? "" : ` It opens listening, so say it again for ${name}.`} ${name} may send what you say to its maker's servers. Requests about money or passwords are never passed on.`
+        : "No assistant was found on this phone.",
+      !!picked,
+      which,
+    ),
+    row(
+      "model",
+      "Downloaded model",
+      "Runs on this phone with nothing sent anywhere, learns how you use it, and asks before acting on a guess.",
+      model.state === "ready",
+    ),
+  );
+  renderModel();
+  renderLearning();
+}
+
+function renderModel(): void {
+  const box = $("#model-box");
+  if (!model.native) {
+    box.replaceChildren(h("p.empty", null, "The model can't run on this phone: it needs a 64-bit phone."));
+    return;
+  }
+  if (model.state === "ready") {
+    box.replaceChildren(
+      h(
+        "div.model-ready",
+        null,
+        h("span", { html: icons.check }),
+        h("span.label", null, h("b", null, model.name ?? "Model"), h("small", null, `${model.size ?? ""} · on this phone`)),
+        h(
+          "button.btn",
+          {
+            onclick: () => {
+              if (settings.helper === "model") choose("");
+              vt.modelDelete();
+            },
+          },
+          "Delete",
+        ),
+      ),
+    );
+    return;
+  }
+  if (model.state === "importing") {
+    const pct = Math.round((model.progress ?? 0) * 100);
+    box.replaceChildren(
+      h("p", null, `Copying and checking the model… ${pct}%`),
+      h("div.bar", null, h("span", { style: `width:${pct}%` })),
+    );
+    return;
+  }
+  const tooSmall = (ram: number): boolean => model.ram > 0 && model.ram < ram;
+  box.replaceChildren(
+    h("h3", null, "Get the model"),
+    h(
+      "p.muted",
+      null,
+      "VoiceType can't download it itself: it has no internet permission. Your browser downloads the file, then you choose it here. It's checked before use.",
+    ),
+    ...(model.state === "bad" ? [h("p.warn", null, model.error ?? "That file isn't one of the models VoiceType knows.")] : []),
+    ...model.choices.map((c) =>
+      h(
+        "div.model-choice",
+        null,
+        h(
+          "span.label",
+          null,
+          h("b", null, `${c.name} · ${c.size}`),
+          h(
+            "small",
+            null,
+            tooSmall(c.ram) ? `Needs ${c.ram} GB of memory; this phone has about ${model.ram} GB.` : `For phones with ${c.ram} GB of memory or more.`,
+          ),
+        ),
+        h("button.btn", { onclick: () => vt.modelDownload(c.id), disabled: tooSmall(c.ram) }, "Download"),
+      ),
+    ),
+    h("button.btn.primary", { onclick: () => vt.modelImport() }, "I've downloaded it: choose the file"),
+  );
+  function choose(v: Settings["helper"]): void {
+    settings.helper = v;
+    vt.saveSettings(JSON.stringify(settings));
+  }
+}
+
+function renderLearning(): void {
+  const box = $("#learn-box");
+  if (model.state !== "ready") {
+    box.replaceChildren();
+    return;
+  }
+  const l = parse<Learning>(vt.learning(), { on: false, until: 0, lines: [], words: [] });
+  const until = (): string => {
+    try {
+      return new Date(l.until).toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
+    } catch {
+      return "";
+    }
+  };
+  box.replaceChildren(
+    h("h3", null, "Learning how you use your phone"),
+    h(
+      "p.muted",
+      null,
+      "While it learns, the model notes which apps you open and when, the buttons you tap and who you call or message, so it understands you better. It never notes what you type, notifications, or anything from private apps and screens. It all stays on this phone.",
+    ),
+    l.on
+      ? h(
+          "div.learn-on",
+          null,
+          h("span", null, `Learning until ${until()}.`),
+          h("button.btn", { onclick: () => vt.learn(0) }, "Stop"),
+        )
+      : h(
+          "div.learn-start",
+          null,
+          h("span", null, "Learn for"),
+          h("button.btn", { onclick: () => vt.learn(1) }, "1 day"),
+          h("button.btn", { onclick: () => vt.learn(3) }, "3 days"),
+          h("button.btn", { onclick: () => vt.learn(7) }, "A week"),
+        ),
+    ...(l.lines.length
+      ? [
+          h("div.learned", null, ...l.lines.map((t) => h("p", null, t))),
+          h("button.btn", { onclick: () => vt.forget() }, "Forget everything it learned"),
+        ]
+      : []),
+    h("h3", null, "Your words"),
+    h("p.muted", null, "Say “VoiceType, when I say the boss, I mean Jane Wanjiru”, and “the boss” works in any request."),
+    h(
+      "div.chips",
+      null,
+      ...(l.words.length
+        ? l.words.map((w) =>
+            h(
+              "span.chip",
+              null,
+              `${w.say} → ${w.mean}`,
+              h("button.x", { "aria-label": `Forget ${w.say}`, html: icons.close, onclick: () => vt.unteach(w.say) }),
+            ),
+          )
+        : [h("span.empty", null, "None yet.")]),
+    ),
+  );
+}
+
+// ---- private apps -------------------------------------------------------------------------------------
+let installed: PrivateApp[] | null = null;
+
+function renderPrivate(): void {
+  const p = parse<{ mine: PrivateApp[]; found: PrivateApp[] }>(vt.privateApps(), { mine: [], found: [] });
+  $("#auto-private").replaceChildren(
+    ...(p.found.length
+      ? p.found.map((a) => h("span.chip.locked", { title: a.why === "passwords" ? "Passwords" : "Money" }, a.name))
+      : [h("span.empty", null, "No banking, money or password apps found. They'd be kept private as soon as they're installed.")]),
+  );
+  $("#my-private").replaceChildren(
+    ...(p.mine.length
+      ? p.mine.map((a) =>
+          h(
+            "span.chip",
+            null,
+            a.name,
+            h("button.x", {
+              "aria-label": `Let VoiceType use ${a.name} again`,
+              html: icons.close,
+              onclick: () => {
+                vt.setPrivate(a.pkg, a.name, false);
+                renderPrivate();
+              },
+            }),
+          ),
+        )
+      : [h("span.empty", null, "None.")]),
+  );
+  if (!$("#picker").hidden) renderPicker(p.mine);
+}
+
+function renderPicker(mine: PrivateApp[]): void {
+  installed ??= parse<PrivateApp[]>(vt.installedApps(), []);
+  const q = $<HTMLInputElement>("#picker-find").value.trim().toLowerCase();
+  const chosen = new Set(mine.map((a) => a.pkg));
+  $("#picker-list").replaceChildren(
+    ...installed
+      .filter((a) => !q || a.name.toLowerCase().includes(q))
+      .map((a) =>
+        h(
+          "label.pick",
+          null,
+          h("span", null, a.name),
+          a.auto
+            ? h("small", null, "Always private")
+            : h("input", {
+                type: "checkbox",
+                class: "switch",
+                checked: chosen.has(a.pkg),
+                onchange: (e: Event) => {
+                  vt.setPrivate(a.pkg, a.name, (e.target as HTMLInputElement).checked);
+                  renderPrivate();
+                },
+              }),
+        ),
+      ),
+  );
+}
+
+$("#add-private").addEventListener("click", () => {
+  const picker = $("#picker");
+  picker.hidden = !picker.hidden;
+  $("#add-private").textContent = picker.hidden ? "Choose apps" : "Done";
+  renderPrivate();
+});
+$("#picker-find").addEventListener("input", () => renderPrivate());
 
 // ---- notes -----------------------------------------------------------------------------------------
 function renderNotes(): void {
@@ -496,7 +777,10 @@ onEvent((e) => {
   if (e.type === "status") {
     refresh();
     reloadSettings();
+    renderPrivate();
   } else if (e.type === "notes-changed") renderNotes();
+  else if (e.type === "model") renderHelper();
+  else if (e.type === "learning") renderLearning();
   else if (e.type === "dictionary-changed") loadDict();
   else if (e.type === "show") goTo(e.section);
   else if (e.type === "languages") {
@@ -507,6 +791,8 @@ onEvent((e) => {
 });
 
 refresh();
+renderHelper();
+renderPrivate();
 renderNotes();
 loadDict();
 renderCommands();

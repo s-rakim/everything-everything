@@ -69,7 +69,7 @@ fn keys(words: &str) -> Option<String> {
 
 /// The app a call goes through, as said: "whatsapp", "telegram", "phone". Any app name is kept as
 /// said; the phone works out which installed app it means.
-fn via_of(words: &str) -> String {
+pub(crate) fn via_of(words: &str) -> String {
     let w = words.trim().trim_start_matches("the ").trim_start_matches("my ").trim();
     match w {
         "whatsapp" | "whats app" | "what's app" | "whatsup" | "whats up" | "watsapp" => "whatsapp".into(),
@@ -340,6 +340,33 @@ fn one(s: &str, context: Option<&str>) -> Value {
             return Value::Object(st);
         }
     }
+    // "VoiceType, keep out of this app": the app on screen joins the private list
+    if rx!(r"(?:never|don't|dont|do not) (?:touch|use|open|read|go into|look at) this app(?: again)?|(?:keep|stay) out of this app|(?:make|keep) this app private|this app is private|block this app|(?:add this app to|put this app on) (?:the |my )?private (?:apps|list)").is_match(s) {
+        return json!({"do": "private_app", "on": true});
+    }
+    if rx!(r"you can (?:use|touch|open|read) this app(?: again)?|unblock this app|this app (?:is not|isn't|isnt) private|(?:take|remove) this app (?:off|from) (?:the |my )?private (?:apps|list)").is_match(s) {
+        return json!({"do": "private_app", "on": false});
+    }
+    // teaching VoiceType your words: "when I say the boss, I mean Jane Wanjiru"
+    if let Some(m) = rx!(r"when i say (.+?),? (?:i mean|i am talking about|i'm talking about|im talking about|that means|it means|you should|do) (.+)").captures(s) {
+        return json!({"do": "teach", "say": m[1].trim(), "mean": m[2].trim()});
+    }
+    if let Some(m) = rx!(r"forget what (.+?) means|stop (?:using|calling) (.+?) for .+").captures(s) {
+        let say = m.get(1).or(m.get(2)).map(|g| g.as_str().trim()).unwrap_or("");
+        return json!({"do": "untaught", "say": say});
+    }
+    // learning how you use the phone (needs the optional model)
+    if let Some(m) = rx!(r"(?:start|begin|keep) (?:learning|watching|studying)(?: (?:how i use|my) (?:the |my )?phone)?(?: for)?(?: (?:a|one|1) (day|week)| (two|three|four|five|six|seven|2|3|4|5|6|7) days| (?:a )?couple of days)?|learn (?:how i use (?:the |my )?phone|my habits)(?: for)?(?: (?:a|one|1) (day|week)| (two|three|four|five|six|seven|2|3|4|5|6|7) days)?").captures(s) {
+        let n = |w: &str| match w {
+            "day" | "one" | "1" => 1, "two" | "2" => 2, "three" | "3" => 3, "four" | "4" => 4,
+            "five" | "5" => 5, "six" | "6" => 6, _ => 7,
+        };
+        let days = [1, 2, 3, 4].iter().find_map(|&i| m.get(i)).map(|g| n(g.as_str())).unwrap_or(if s.contains("couple") { 2 } else { 3 });
+        return json!({"do": "learn", "days": days});
+    }
+    if rx!(r"stop (?:learning|watching|studying)(?: how i use (?:the |my )?phone)?").is_match(s) {
+        return json!({"do": "learn", "days": 0});
+    }
     // notes before the app rules: "take a note delete the chat" is a note
     if let Some(m) = rx!(r"(?:take|make|write|add|save)(?: a| me a)? note(?: that| saying| to say)? (.+)|note(?: that)? (.+)|(?:remember|write down)(?: that)? (.+)|andika (.+)").captures(s) {
         let text = (1..=4).find_map(|i| m.get(i)).map(|g| g.as_str().trim().to_string()).unwrap_or_default();
@@ -452,7 +479,7 @@ pub fn parse(rest: &str) -> Vec<Value> {
     }
     // a note can contain "and": "take a note buy milk and eggs" stays one note
     let first = one(rest, None);
-    if first["do"] == "note" {
+    if first["do"] == "note" || first["do"] == "teach" {
         return vec![first];
     }
     // "search for cats and dogs": keep a search whole too
@@ -623,13 +650,40 @@ pub fn match_contacts(spoken: &str, contacts: &[Value]) -> Value {
     json!({"matches": picks, "unsayable": unsayable && picks.is_empty()})
 }
 
-/// One call from the app: {"op": "parse" | "answer" | "match", ...}.
+/// Your own words for things ("the boss" -> "jane wanjiru"), swapped in before the request is read.
+/// A request that teaches or forgets a word is left alone.
+pub fn with_aliases(rest: &str, aliases: &[Value]) -> String {
+    if rx!(r"(?:when i say|forget what) .+").is_match(rest) {
+        return rest.to_string();
+    }
+    let mut out = format!(" {rest} ");
+    let mut pairs: Vec<(String, String)> = aliases
+        .iter()
+        .filter_map(|a| Some((plain(a["say"].as_str()?), plain(a["mean"].as_str()?))))
+        .filter(|(s, m)| !s.is_empty() && !m.is_empty())
+        .collect();
+    // longest first, so "my big sister" wins over "sister"
+    pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    for (say, mean) in pairs {
+        out = out.replace(&format!(" {say} "), &format!(" {mean} "));
+    }
+    out.trim().to_string()
+}
+
+/// One call from the app: {"op": "parse" | "answer" | "match" | "llm_prompt" | "llm_steps" | "profile", ...}.
 pub fn handle(input: &Value) -> Value {
     match input["op"].as_str() {
         Some("parse") => match addressed(input["phrase"].as_str().unwrap_or("")) {
-            Some(rest) => json!({"addressed": true, "steps": parse(&rest)}),
+            Some(rest) => {
+                let rest = with_aliases(&rest, input["aliases"].as_array().map(Vec::as_slice).unwrap_or(&[]));
+                json!({"addressed": true, "rest": rest, "steps": parse(&rest)})
+            }
             None => json!({"addressed": false}),
         },
+        Some("llm_prompt") => crate::llm::prompt(input),
+        Some("llm_steps") => crate::llm::steps(input["output"].as_str().unwrap_or("")),
+        Some("profile") => json!({"lines": crate::llm::profile(&input["learned"])}),
+        Some("private") => crate::privacy::handle(input),
         Some("answer") => answer(input["phrase"].as_str().unwrap_or("")),
         Some("match") => match_contacts(
             input["name"].as_str().unwrap_or(""),
@@ -706,6 +760,30 @@ mod tests {
         // anything else taps the button with that name
         let g = steps("voicetype follow back");
         assert_eq!((g[0]["do"].as_str(), g[0]["labels"][0].as_str()), (Some("press"), Some("follow back")));
+    }
+
+    #[test]
+    fn private_apps_by_voice() {
+        assert_eq!(steps("VoiceType, never touch this app"), vec![json!({"do": "private_app", "on": true})]);
+        assert_eq!(steps("VoiceType keep out of this app"), vec![json!({"do": "private_app", "on": true})]);
+        assert_eq!(steps("VoiceType, you can use this app again"), vec![json!({"do": "private_app", "on": false})]);
+        assert_eq!(handle(&json!({"op": "private", "pkg": "com.x8bit.bitwarden", "label": "Bitwarden"}))["why"], "passwords");
+    }
+
+    #[test]
+    fn teaching_words_and_learning() {
+        let t = steps("voicetype when I say the boss, I mean Jane Wanjiru");
+        assert_eq!((t[0]["do"].as_str(), t[0]["say"].as_str(), t[0]["mean"].as_str()), (Some("teach"), Some("the boss"), Some("jane wanjiru")));
+        assert_eq!(steps("voicetype forget what the boss means")[0]["say"], "the boss");
+        let aliases = vec![json!({"say": "the boss", "mean": "Jane Wanjiru"}), json!({"say": "babe", "mean": "Amina"})];
+        let h = handle(&json!({"op": "parse", "phrase": "VoiceType, call the boss on WhatsApp", "aliases": aliases}));
+        assert_eq!(h["steps"][0]["who"], "jane wanjiru");
+        assert_eq!(with_aliases("open the bossa nova app", &aliases), "open the bossa nova app");
+        assert_eq!(with_aliases("forget what babe means", &aliases), "forget what babe means");
+        assert_eq!(steps("voicetype start learning for a week")[0]["days"], 7);
+        assert_eq!(steps("voicetype learn how I use my phone for 3 days")[0]["days"], 3);
+        assert_eq!(steps("voicetype start learning")[0]["days"], 3);
+        assert_eq!(steps("voicetype stop learning")[0]["days"], 0);
     }
 
     #[test]

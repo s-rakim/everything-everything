@@ -1,3 +1,3 @@
 """voicetype: offline speech-to-text that types into whatever window has focus."""
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"

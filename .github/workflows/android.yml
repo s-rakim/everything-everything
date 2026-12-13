@@ -65,6 +65,14 @@ jobs:
             echo "::warning::No ANDROID_KEYSTORE_BASE64 secret, so this APK is signed with a one-off key. It installs fine, but won't update an older VoiceType in place: uninstall that first."
           fi
 
+      - name: Keep the model runner between runs
+        uses: actions/cache@v4
+        with:
+          path: |
+            android/app/build/llm-libs
+            android/llm/.cache
+          key: llm-${{ hashFiles('android/llm/**') }}
+
       - name: Build the APK
         working-directory: android
         run: |
@@ -75,6 +83,12 @@ jobs:
           mkdir -p ../dist
           cp app/build/outputs/apk/release/app-release.apk "../dist/VoiceType-$version.apk"
           ls -l ../dist
+
+      - name: A tiny model, to check the model runner on the emulator
+        run: |
+          curl -fsSL --retry 4 --retry-delay 5 -o tiny.gguf \
+            https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf \
+            || echo "::warning::Couldn't download the tiny model, so the model runner won't be checked"
 
       - name: Let the emulator use hardware acceleration
         run: |
@@ -91,7 +105,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: python3 android/ci/emulator_test.py --apk android/app/build/outputs/apk/release/app-release.apk --pad android/testpad/build/outputs/apk/debug/testpad-debug.apk --out android-shots
+          script: python3 android/ci/emulator_test.py --apk android/app/build/outputs/apk/release/app-release.apk --pad android/testpad/build/outputs/apk/debug/testpad-debug.apk --out android-shots --tiny tiny.gguf
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.srakim.voicetype"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 8
+        versionName = "0.6.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
@@ -48,6 +48,8 @@ android {
     }
     buildFeatures { buildConfig = true }
     packaging { jniLibs { useLegacyPackaging = false } }
+    // the optional on-device model's runner (llama.cpp), built by buildLlm below
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("llm-libs"))
     lint { abortOnError = false }
 }
 
@@ -86,4 +88,23 @@ val buildUi by tasks.registering(Exec::class) {
     onlyIf { System.getenv("VOICETYPE_SKIP_UI") == null }
 }
 
-tasks.named("preBuild") { dependsOn(buildCore, buildUi) }
+// The runner for the optional on-device model: llama.cpp, pinned, built for phones and the
+// emulator. LLAMA_CPP_DIR points at a local copy; otherwise the pinned source is downloaded once.
+val buildLlm by tasks.registering(Exec::class) {
+    description = "Builds the optional model runner (llama.cpp) for each phone CPU"
+    workingDir = file("../llm")
+    commandLine("python3", "build.py", "--out", layout.buildDirectory.dir("llm-libs").get().asFile.absolutePath)
+    inputs.file("../llm/vtllm.cpp")
+    inputs.file("../llm/CMakeLists.txt")
+    inputs.file("../llm/build.py")
+    outputs.dir(layout.buildDirectory.dir("llm-libs"))
+    onlyIf { System.getenv("VOICETYPE_SKIP_LLM") == null }
+    if (System.getenv("ANDROID_NDK_HOME").isNullOrBlank()) {
+        androidComponents.sdkComponents.sdkDirectory.get().asFile.resolve("ndk").listFiles()
+            ?.filter { it.isDirectory }
+            ?.maxWithOrNull(compareBy({ it.name.substringBefore('.').toIntOrNull() ?: 0 }, { it.name }))
+            ?.let { environment("ANDROID_NDK_HOME", it.absolutePath) }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(buildCore, buildUi, buildLlm) }

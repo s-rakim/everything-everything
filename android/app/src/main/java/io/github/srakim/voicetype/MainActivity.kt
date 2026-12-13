@@ -56,6 +56,16 @@ class MainActivity : Activity() {
         fun dictionaryChanged() {
             current?.event(JSONObject().put("type", "dictionary-changed"))
         }
+
+        fun learningChanged() {
+            current?.event(JSONObject().put("type", "learning"))
+        }
+
+        fun modelChanged() {
+            current?.event(JSONObject().put("type", "model"))
+        }
+
+        private const val PICK_MODEL = 41
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -122,6 +132,14 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
                 View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
+    }
+
+    @Deprecated("Activity results, kept simple")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_MODEL || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        Llm.import(this, uri) { modelChanged() }
     }
 
     override fun onResume() {
@@ -343,6 +361,75 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun deleteNote(index: Int) {
             prefs.deleteNote(index)
+        }
+
+        /** {"mine": [{pkg, name}], "found": [{pkg, name, why}]}: apps VoiceType keeps out of. */
+        @JavascriptInterface
+        fun privateApps(): String =
+            JSONObject().put("mine", prefs.privateList()).put("found", Privacy.found(this@MainActivity)).toString()
+
+        @JavascriptInterface
+        fun installedApps(): String = Privacy.installed(this@MainActivity).toString()
+
+        @JavascriptInterface
+        fun setPrivate(pkg: String, name: String, on: Boolean) {
+            if (on || Privacy.builtIn(this@MainActivity, pkg) == null) prefs.setPrivate(pkg, name, on)
+        }
+
+        /** The phone's assistants VoiceType can hand requests to: [{pkg, name, text, breeno}]. */
+        @JavascriptInterface
+        fun assistants(): String = PhoneAssistant.findJson(this@MainActivity).toString()
+
+        @JavascriptInterface
+        fun model(): String = Llm.status(this@MainActivity).toString()
+
+        /** The model's download page, in the browser: VoiceType itself can't go online. */
+        @JavascriptInterface
+        fun modelDownload(id: String) {
+            val c = Llm.CHOICES.firstOrNull { it.id == id } ?: return
+            main.post {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(c.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
+
+        @JavascriptInterface
+        fun modelImport() {
+            main.post {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                @Suppress("DEPRECATION")
+                runCatching { startActivityForResult(pick, PICK_MODEL) }
+            }
+        }
+
+        @JavascriptInterface
+        fun modelDelete() {
+            main.post {
+                Learner.stop(this@MainActivity)
+                Llm.delete(this@MainActivity)
+                main.postDelayed({ modelChanged() }, 300)
+            }
+        }
+
+        @JavascriptInterface
+        fun learning(): String = Learner.status(this@MainActivity).toString()
+
+        @JavascriptInterface
+        fun learn(days: Int) {
+            main.post { if (days > 0) Learner.start(this@MainActivity, days.coerceIn(1, 7)) else Learner.stop(this@MainActivity) }
+        }
+
+        @JavascriptInterface
+        fun forget() {
+            main.post {
+                Learner.forget(this@MainActivity)
+                learningChanged()
+            }
+        }
+
+        @JavascriptInterface
+        fun unteach(say: String) {
+            prefs.unteach(say)
+            main.post { learningChanged() }
         }
 
         @JavascriptInterface

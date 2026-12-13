@@ -107,6 +107,7 @@ class BubbleService : Service() {
         // Phrases handed in as if they'd been heard. The service isn't exported, so only
         // VoiceType itself (or a test run with root) can do this.
         intent?.getStringExtra("say")?.let { phrase -> main.post { Dictation.onFinal(phrase) } }
+        intent?.getStringExtra("llmtest")?.let { Llm.selfTest(it) }
         return START_NOT_STICKY
     }
 

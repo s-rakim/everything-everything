@@ -15,6 +15,8 @@ export type VtEvent =
   | { type: "show"; section: string }
   | { type: "dictionary-changed" }
   | { type: "notes-changed" }
+  | { type: "model" }
+  | { type: "learning" }
   | Languages;
 
 /** What the phone can recognise offline. Android only says from version 13. */
@@ -42,6 +44,49 @@ export interface Settings {
   commands: boolean;
   haptics: boolean;
   speak: boolean; // read replies aloud
+  helper: "" | "assistant" | "model"; // what handles requests VoiceType doesn't understand
+  assistant_app: string; // which of the phone's assistants
+}
+
+export interface PrivateApp {
+  pkg: string;
+  name: string;
+  why?: "money" | "passwords";
+  auto?: boolean;
+}
+
+/** The phone's own assistant, like Breeno. `text`: it takes requests as words. */
+export interface PhoneAssistant {
+  pkg: string;
+  name: string;
+  text: boolean;
+  breeno: boolean;
+}
+
+export interface ModelChoice {
+  id: string;
+  name: string;
+  size: string;
+  ram: number; // GB the phone should have
+  url: string;
+}
+
+export interface Model {
+  state: "none" | "importing" | "ready" | "bad";
+  name?: string;
+  size?: string;
+  progress?: number; // 0-1 while importing
+  error?: string;
+  ram: number; // this phone's memory, GB
+  native: boolean; // the model runner is in this build
+  choices: ModelChoice[];
+}
+
+export interface Learning {
+  on: boolean;
+  until: number; // ms, while on
+  lines: string[]; // what it has learned, in sentences
+  words: { say: string; mean: string }[]; // "when I say the boss, I mean Jane"
 }
 
 export interface Note {
@@ -82,6 +127,18 @@ interface Native {
   deleteNote(index: number): void;
   languages(): void; // answers with a "languages" event
   download(language: string): void;
+  privateApps(): string; // {mine: PrivateApp[], found: PrivateApp[]}
+  installedApps(): string; // PrivateApp[] with auto
+  setPrivate(pkg: string, name: string, on: boolean): void;
+  assistants(): string; // PhoneAssistant[]
+  model(): string; // Model
+  modelDownload(id: string): void; // opens the download in the browser
+  modelImport(): void; // the file picker; progress comes as "model" events
+  modelDelete(): void;
+  learning(): string; // Learning
+  learn(days: number): void; // 0 stops
+  forget(): void;
+  unteach(say: string): void;
 }
 
 declare global {
@@ -177,7 +234,8 @@ function standIn(): Native {
       console.log("bubble", show);
     },
     settings: () =>
-      store("settings") ?? JSON.stringify({ language: "", spoken_punctuation: true, commands: true, haptics: true, speak: true }),
+      store("settings") ??
+      JSON.stringify({ language: "", spoken_punctuation: true, commands: true, haptics: true, speak: true, helper: "", assistant_app: "" }),
     saveSettings: (json) => void store("settings", json),
     dictionary: () =>
       store("dictionary") ??
@@ -204,6 +262,89 @@ function standIn(): Native {
       langs.available = langs.available.filter((l: string) => l !== language);
       store("langs", JSON.stringify(langs));
       this.languages();
+    },
+    privateApps: () =>
+      JSON.stringify({
+        mine: JSON.parse(store("private") ?? "[]"),
+        found: [
+          { pkg: "com.safaricom.mpesa.lifestyle", name: "M-PESA", why: "money" },
+          { pkg: "ke.co.equitybank.oneequity", name: "Equity Mobile", why: "money" },
+          { pkg: "com.x8bit.bitwarden", name: "Bitwarden", why: "passwords" },
+        ],
+      }),
+    installedApps: () =>
+      JSON.stringify([
+        { pkg: "com.x8bit.bitwarden", name: "Bitwarden", auto: true },
+        { pkg: "com.google.android.gm", name: "Gmail", auto: false },
+        { pkg: "ke.co.equitybank.oneequity", name: "Equity Mobile", auto: true },
+        { pkg: "com.safaricom.mpesa.lifestyle", name: "M-PESA", auto: true },
+        { pkg: "com.google.android.apps.photos", name: "Photos", auto: false },
+        { pkg: "com.whatsapp", name: "WhatsApp", auto: false },
+      ]),
+    setPrivate(pkg, name, on) {
+      const mine = (JSON.parse(store("private") ?? "[]") as PrivateApp[]).filter((a) => a.pkg !== pkg);
+      if (on) mine.push({ pkg, name });
+      store("private", JSON.stringify(mine));
+    },
+    assistants: () =>
+      q.get("assistant") === "0"
+        ? "[]"
+        : JSON.stringify([
+            { pkg: "com.heytap.speechassist", name: "Breeno", text: false, breeno: true },
+            { pkg: "com.google.android.googlequicksearchbox", name: "Google", text: true, breeno: false },
+          ]),
+    model: () =>
+      JSON.stringify({
+        ram: 8,
+        native: true,
+        ...JSON.parse(store("model") ?? '{"state":"none"}'),
+        choices: [
+          { id: "small", name: "Smaller", size: "1.1 GB", ram: 4, url: "https://huggingface.co" },
+          { id: "better", name: "Better", size: "2.1 GB", ram: 6, url: "https://huggingface.co" },
+        ],
+      }),
+    modelDownload(id) {
+      console.log("download", id);
+    },
+    modelImport() {
+      let p = 0;
+      const t = setInterval(() => {
+        p += 0.2;
+        store("model", JSON.stringify(p >= 1 ? { state: "ready", name: "Qwen2.5 3B", size: "2.1 GB" } : { state: "importing", progress: p }));
+        emit({ type: "model" });
+        if (p >= 1) clearInterval(t);
+      }, 300);
+    },
+    modelDelete() {
+      store("model", '{"state":"none"}');
+      emit({ type: "model" });
+    },
+    learning: () =>
+      store("learning") ??
+      JSON.stringify({
+        on: false,
+        until: 0,
+        lines: ["Apps they use most: WhatsApp (mostly in the evening) and Instagram.", "They call Mom on WhatsApp."],
+        words: [{ say: "the boss", mean: "Jane Wanjiru" }],
+      }),
+    learn(days) {
+      const l = JSON.parse(this.learning()) as Learning;
+      l.on = days > 0;
+      l.until = Date.now() + days * 86400000;
+      store("learning", JSON.stringify(l));
+      emit({ type: "learning" });
+    },
+    forget() {
+      const l = JSON.parse(this.learning()) as Learning;
+      l.lines = [];
+      store("learning", JSON.stringify(l));
+      emit({ type: "learning" });
+    },
+    unteach(say) {
+      const l = JSON.parse(this.learning()) as Learning;
+      l.words = l.words.filter((w) => w.say !== say);
+      store("learning", JSON.stringify(l));
+      emit({ type: "learning" });
     },
     commands: () =>
       JSON.stringify([
