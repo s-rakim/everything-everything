@@ -26,7 +26,7 @@ Turn the request into steps. Answer with a JSON list holding one step. Use two o
 {\"do\":\"volume\",\"dir\":\"up\"} up is louder, down is quieter, or mute, unmute
 {\"do\":\"keys\",\"keys\":\"1\"} presses digits on the keypad during a call
 {\"do\":\"read_screen\"} reads out what's on the screen
-{\"do\":\"time\"} {\"do\":\"date\"} {\"do\":\"battery\"} {\"do\":\"read_notes\"} answer out loud
+{\"do\":\"time\"} says the time, {\"do\":\"date\"} today's date, {\"do\":\"battery\"} how much charge is left, {\"do\":\"read_notes\"} the saved notes
 {\"do\":\"say\",\"text\":\"...\"} a short spoken answer, when nothing else fits
 Never invent people, apps or buttons.";
 
