@@ -339,7 +339,10 @@ class Dictation:
             self._warn(MIC_NO_WORDS)
 
     def _on_audio(self, indata, frames, time_info, status):
-        mono = indata[:, 0]
+        # Copy: sounddevice hands us PortAudio's own buffer, which it refills for the next
+        # block as soon as we return. Keeping the view meant every phrase was overwritten
+        # with the quiet that ended it, and the model got silence.
+        mono = indata[:, 0].copy()
         rms = float(np.sqrt(np.mean(mono * mono))) if mono.size else 0.0
         self._peak = max(self._peak, rms)
         if not self._nonzero and mono.size and np.any(mono):
@@ -394,7 +397,8 @@ class Dictation:
             try:
                 self.engine.hotwords = self.dictionary.hints()
                 raw = self.engine.transcribe(audio)
-                log(f"[heard] {len(audio) / SAMPLE_RATE:.1f}s of audio -> {len(raw)} characters")
+                level = float(np.sqrt(np.mean(audio * audio))) if audio.size else 0.0
+                log(f"[heard] {len(audio) / SAMPLE_RATE:.1f}s of audio at level {level:.3f} -> {len(raw)} characters")
                 self.handle_text(raw)
             except Exception as exc:
                 # Never fail silently: the bar is the only place most people will look.

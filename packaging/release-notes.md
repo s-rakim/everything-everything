@@ -12,7 +12,12 @@ Windows may show **"Windows protected your PC"**. That's because the installer i
 
 On Android 13 and newer, turning on *Typing* may be blocked as a "restricted setting" because the app didn't come from the Play Store. Open **App info**, tap **⋮ → Allow restricted settings**, and switch it on again.
 
-## What's new in 0.6.1
+## What's new in 0.6.2
+
+- **Windows types again.** VoiceType listened, the level moved, and then nothing was typed. The engine was keeping a reference to each slice of microphone audio instead of copying it, and the sound driver reuses that memory for the next slice, so by the time the speech model read a phrase it had been overwritten with silence. Every phrase now keeps its own copy. The log also shows how loud each phrase was, so a quiet mic is easy to spot.
+- **Android:** the on-phone model no longer takes "how much charge do I have" for the time.
+
+## In 0.6.1
 
 - **Choosing the downloaded model works better (Android).** The file picker now opens on Downloads, where the model is, instead of Recent, which doesn't show it. If a file can't be used, VoiceType now says why: it hadn't finished downloading (and how much of it had arrived), it got damaged on the way, or it isn't one of the two models.
 - The *Private apps* card calls the SIM Toolkit app "SIM menu" instead of showing your carrier's name, so it's clear why it's there.

@@ -36,7 +36,7 @@ class Endpointer:
         self._speaking = False
 
     def feed(self, block):
-        block = np.asarray(block, dtype=np.float32).reshape(-1)
+        block = np.array(block, dtype=np.float32).reshape(-1)  # our own copy: callers may reuse theirs
         rms = float(np.sqrt(np.mean(block * block))) if block.size else 0.0
         loud = rms > max(self.base_threshold, self.noise * 3)
 
