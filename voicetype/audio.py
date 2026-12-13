@@ -60,6 +60,11 @@ class Endpointer:
             return [audio] if audio is not None else []
         return []
 
+    @property
+    def trailing_quiet_ms(self):
+        """How long it's been quiet since the last loud block of the current phrase."""
+        return self._quiet * 1000 * BLOCK / SAMPLE_RATE if self._speaking else 0.0
+
     def snapshot(self):
         """The phrase so far while someone is still talking (for the live preview), else None."""
         if not self._speaking:

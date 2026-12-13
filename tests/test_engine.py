@@ -68,3 +68,20 @@ def test_broken_gpu_is_caught_at_load(monkeypatch):
                         (GpuModel(), "cuda") if device is None else (CpuModel(), "cpu"))
     e.load(on_status=lambda m: None)
     assert e.active_device == "cpu"
+
+
+def test_beam_search_only_on_a_graphics_card():
+    seen = []
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            seen.append(kw["beam_size"])
+            return iter([Seg(" hi")]), None
+
+    e = eng.Engine("tiny.en")
+    e.model = Model()
+    for device in ("cpu", "cuda"):
+        e.active_device = device
+        e.transcribe(np.zeros(1600, np.float32))
+        e.preview(np.zeros(1600, np.float32))
+    assert seen == [1, 1, 5, 1]

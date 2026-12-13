@@ -175,3 +175,70 @@ def test_pause_listening_is_a_voice_command():
 
     assert parse("Pause listening.").arg == "pause"
     assert parse("stop dictation").arg == "stop"
+
+
+class Previewer(FakeEngine):
+    def __init__(self, seconds):
+        super().__init__([])
+        self.seconds, self.calls = seconds, 0
+
+    def preview(self, audio):
+        self.calls += 1
+        self.now[0] += self.seconds
+        return "partial words"
+
+
+def _previewing(monkeypatch, seconds):
+    import voicetype.cli as cli
+
+    now = [100.0]
+    monkeypatch.setattr(cli.time, "monotonic", lambda: now[0])
+    engine = Previewer(seconds)
+    engine.now = now
+    d = Dictation(parse_args(["--no-beep"], use_config=False), engine, TextBox(), on_text=lambda *a: None)
+    d.stream = object()  # pretend the mic is open
+    talk = np.full(480, 0.2, dtype=np.float32)
+    for _ in range(40):
+        d.endpointer.feed(talk)
+    return d, engine, now
+
+
+def test_no_preview_once_they_stop_talking(monkeypatch):
+    d, engine, now = _previewing(monkeypatch, 0.3)
+    for _ in range(8):
+        d.endpointer.feed(np.zeros(480, dtype=np.float32))
+    now[0] += 5
+    d._maybe_preview()
+    assert engine.calls == 0
+
+
+def test_slow_previews_switch_themselves_off(monkeypatch):
+    d, engine, now = _previewing(monkeypatch, 2.0)
+    talk = np.full(480, 0.2, dtype=np.float32)
+    for _ in range(5):
+        for _ in range(10):
+            d.endpointer.feed(talk)
+        now[0] += 10
+        d._maybe_preview()
+    assert engine.calls == 2
+
+
+def test_slow_pc_gets_one_hint(monkeypatch):
+    d, texts = _dictation()
+    for _ in range(6):
+        d._note_speed(2.0, 6.0)
+    warns = [m for kind, m in texts if kind == "warn"]
+    assert len(warns) == 1 and "Balanced" in warns[0]
+
+
+def test_a_missed_key_release_doesnt_stall_typing(monkeypatch):
+    import time
+
+    import voicetype.cli as cli
+
+    d, _ = _dictation()
+    d.keys_free.clear()  # the listener thinks Ctrl is still down
+    monkeypatch.setattr(cli, "modifiers_down", lambda: False)  # Windows says it isn't
+    t = time.monotonic()
+    d._wait_for_keys()
+    assert time.monotonic() - t < 0.5

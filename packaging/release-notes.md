@@ -12,7 +12,13 @@ Windows may show **"Windows protected your PC"**. That's because the installer i
 
 On Android 13 and newer, turning on *Typing* may be blocked as a "restricted setting" because the app didn't come from the Play Store. Open **App info**, tap **⋮ → Allow restricted settings**, and switch it on again.
 
-## What's new in 0.6.2
+## What's new in 0.6.3
+
+- **Faster on slower PCs (Windows).** Your words are written out sooner after you stop talking. The speech model no longer runs its slower search on the processor, which gave the same words in our tests for about a third more time. The live preview on the bar no longer starts as you finish a phrase, and switches itself off on a PC where it would hold your words up. If a PC is still slow with the model you've picked, the bar says so once and suggests a faster one.
+- **Typing never waits on a stuck key.** VoiceType holds back while you're pressing Ctrl, Alt or Shift, so a paste can't turn into a different shortcut. If it missed you letting go of a key, every phrase could wait up to 10 seconds. It now asks Windows directly.
+- The log shows how long each phrase took to write out.
+
+## In 0.6.2
 
 - **Windows types again.** VoiceType listened, the level moved, and then nothing was typed. The engine was keeping a reference to each slice of microphone audio instead of copying it, and the sound driver reuses that memory for the next slice, so by the time the speech model read a phrase it had been overwritten with silence. Every phrase now keeps its own copy. The log also shows how loud each phrase was, so a quiet mic is easy to spot.
 - **Android:** the on-phone model no longer takes "how much charge do I have" for the time.

@@ -195,7 +195,9 @@ class Engine:
         segments, _ = self.model.transcribe(
             audio,
             language=self.language,
-            beam_size=1 if quick else 5,
+            # Beam search costs about a third more on a CPU for the same words in almost every
+            # phrase; it's only worth it on a graphics card.
+            beam_size=5 if (self.active_device == "cuda" and not quick) else 1,
             vad_filter=not quick,
             condition_on_previous_text=False,
             initial_prompt=self.prompt,

@@ -172,6 +172,9 @@ class Dictation:
         self._preview_at = 0.0
         self._preview_gap = 1.0
         self._preview_len = 0
+        self._preview_slow = 0  # previews in a row that took too long; at 2 they stop for the session
+        self._slow_phrases = 0
+        self._told_slow = False
         self._reset_stats()
         threading.Thread(target=self._worker, daemon=True).start()
         threading.Thread(target=self._control_loop, daemon=True).start()
@@ -365,6 +368,10 @@ class Dictation:
         preview = getattr(self.engine, "preview", None)
         if preview is None or time.monotonic() - self._preview_at < self._preview_gap:
             return
+        if self._preview_slow >= 2:
+            return
+        if self.endpointer.trailing_quiet_ms > 150:
+            return  # they've stopped talking: the real transcription is about to want the CPU
         audio = self.endpointer.snapshot()
         if audio is None or len(audio) < 0.6 * SAMPLE_RATE or len(audio) == self._preview_len:
             return
@@ -380,6 +387,9 @@ class Dictation:
         took = time.monotonic() - started
         self._preview_at = time.monotonic()
         self._preview_gap = max(0.8, 1.5 * took)
+        self._preview_slow = self._preview_slow + 1 if took > 1.2 else 0
+        if self._preview_slow >= 2:
+            log(f"[preview] off until restart: each one took {took:.1f}s, which would hold up your words")
         if text and self.active and self.jobs.empty():
             self.on_text("partial", self.dictionary.apply(text))
 
@@ -396,9 +406,13 @@ class Dictation:
             self._emit_state()
             try:
                 self.engine.hotwords = self.dictionary.hints()
+                started = time.monotonic()
                 raw = self.engine.transcribe(audio)
+                took = time.monotonic() - started
+                seconds = len(audio) / SAMPLE_RATE
                 level = float(np.sqrt(np.mean(audio * audio))) if audio.size else 0.0
-                log(f"[heard] {len(audio) / SAMPLE_RATE:.1f}s of audio at level {level:.3f} -> {len(raw)} characters")
+                log(f"[heard] {seconds:.1f}s of audio at level {level:.3f} -> {len(raw)} characters in {took:.1f}s")
+                self._note_speed(seconds, took)
                 self.handle_text(raw)
             except Exception as exc:
                 # Never fail silently: the bar is the only place most people will look.
@@ -409,14 +423,64 @@ class Dictation:
             if self.jobs.empty():
                 self._emit_state()
 
+    def _note_speed(self, seconds, took):
+        """After a few phrases that took longer to write out than to say, suggest a faster model once."""
+        self._slow_phrases = self._slow_phrases + 1 if took > max(2.0, seconds) else 0
+        if self._slow_phrases >= 3 and not self._told_slow:
+            self._told_slow = True
+            msg = SLOW_PC.get(model_size(self.args.model))
+            if msg:
+                log(f"[engine] {self.args.model} is slow on this PC: {took:.1f}s for {seconds:.1f}s of speech")
+                self.on_text("warn", msg)
+
+    def _wait_for_keys(self):
+        """Hold the paste while the shortcut or a modifier is held, so it can't become Ctrl+Alt+V.
+        Windows is asked directly, so a key release the listener missed can't stall every phrase."""
+        if self.keys_free.is_set():
+            return
+        started = time.monotonic()
+        while time.monotonic() - started < 3.0:
+            if self.keys_free.wait(0.05) or not modifiers_down():
+                break
+        waited = time.monotonic() - started
+        if waited > 0.3:
+            log(f"[keys] waited {waited:.1f}s for Ctrl, Alt, Shift or Windows to be let go")
+
     def handle_text(self, raw):
         if not raw.strip():
             return None
-        self.keys_free.wait(timeout=10)
+        self._wait_for_keys()
         feedback = self.editor.handle(self.dictionary.apply(raw))
         if feedback:
             self.on_text(*feedback)
         return feedback
+
+
+SLOW_PC = {
+    "medium": "This PC takes a while with the Best model. Balanced, in Settings, is several times as fast.",
+    "small": "This PC takes a while with the Accurate model. Balanced, in Settings, is about twice as fast.",
+    "large": "This PC takes a while with the Large model. Balanced, in Settings, is many times faster.",
+    "turbo": "This PC takes a while with the Turbo model. Balanced, in Settings, is many times faster.",
+}
+
+
+def model_size(name):
+    name = (name or "").lower()
+    for size in ("medium", "small", "large", "turbo"):
+        if size in name:
+            return size
+    return ""
+
+
+def modifiers_down():
+    """Whether Windows says Ctrl, Alt, Shift or a Windows key is down right now. Elsewhere we
+    can't ask cheaply, so assume yes and let the listener's own tracking decide."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+
+    state = ctypes.windll.user32.GetAsyncKeyState
+    return any(state(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
 
 
 def friendly_mic_error(exc):
