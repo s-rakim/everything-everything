@@ -12,7 +12,12 @@ Windows may show **"Windows protected your PC"**. That's because the installer i
 
 On Android 13 and newer, turning on *Typing* may be blocked as a "restricted setting" because the app didn't come from the Play Store. Open **App info**, tap **⋮ → Allow restricted settings**, and switch it on again.
 
-## What's new in 0.6.0
+## What's new in 0.6.1
+
+- **Choosing the downloaded model works better (Android).** The file picker now opens on Downloads, where the model is, instead of Recent, which doesn't show it. If a file can't be used, VoiceType now says why: it hadn't finished downloading (and how much of it had arrived), it got damaged on the way, or it isn't one of the two models.
+- The *Private apps* card calls the SIM Toolkit app "SIM menu" instead of showing your carrier's name, so it's clear why it's there.
+
+## In 0.6.0
 
 - **Banks, money and passwords are off limits (Android).** VoiceType won't type into, read, tap, open, or learn from banking and mobile money apps (M-PESA included), payment apps, password managers and authenticators, or the SIM menu and USSD codes. The same goes for any screen with a password box, a PIN, a card number, a one-time code or a money message, and for the lock screen. This can't be switched off. The new *Private apps* card shows which of your apps are covered, and you can add others, or say "VoiceType, keep out of this app".
 - **Hand requests to Breeno, or your phone's own assistant.** Under *Smarter understanding*, choose your phone's assistant and anything VoiceType doesn't understand goes to it: Breeno on OPPO, OnePlus and realme, or whatever answers the assistant button on other phones. Requests about money or passwords are never passed on.

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,11 +90,17 @@ object Llm {
             val part = File(dir(app), "model.part")
             var done: Choice? = null
             try {
-                val total = app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-                val known = CHOICES.firstOrNull { it.bytes == total }
-                if (total > 0 && known == null) throw Bad("That file isn't one of the models listed here. Download one with the buttons above.")
-                if (known != null && app.noBackupFilesDir.usableSpace < known.bytes + 200_000_000) {
-                    throw Bad("There isn't enough free space. The model needs ${known.size}.")
+                val (name, listed) = about(app, uri)
+                val total = listed.takeIf { it > 0 }
+                    ?: runCatching { app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull() ?: -1L
+                // which model this is meant to be: by its name, else by its size
+                val meant = CHOICES.firstOrNull { name.lowercase().contains(it.file.substringBefore("-q4")) }
+                    ?: CHOICES.firstOrNull { it.bytes == total }
+                Log.i(LOG_TAG, "model import: ${total / 1_000_000} MB, meant for ${meant?.id ?: "none"}")
+                if (total > 0) wrongSize(name, total, meant)?.let { throw Bad(it) }
+                val need = meant ?: CHOICES.last()
+                if (app.noBackupFilesDir.usableSpace < need.bytes + 200_000_000) {
+                    throw Bad("There isn't enough free space on the phone. The model needs ${need.size}, plus a little room.")
                 }
                 val sha = MessageDigest.getInstance("SHA-256")
                 var copied = 0L
@@ -117,8 +124,10 @@ object Llm {
                     }
                 } ?: throw Bad("VoiceType couldn't open that file.")
                 val hex = sha.digest().joinToString("") { "%02x".format(it) }
+                Log.i(LOG_TAG, "model import: read ${copied / 1_000_000} MB, ${if (CHOICES.any { it.sha256 == hex }) "checks out" else "doesn't match"}")
                 done = CHOICES.firstOrNull { it.sha256 == hex && it.bytes == copied }
-                    ?: throw Bad("That file didn't pass the check. It may not have finished downloading: download it again and choose it once it's done.")
+                    ?: throw Bad(wrongSize(name, copied, meant)
+                        ?: "“$name” is the right size but got damaged while downloading. Delete it from Downloads, download it again, and choose it once your browser says it's complete.")
                 unloadNow()
                 if (!part.renameTo(file(app))) throw Bad("VoiceType couldn't save the model.")
                 Prefs(app).modelId = done.id
@@ -140,6 +149,30 @@ object Llm {
     }
 
     private class Bad(msg: String) : Exception(msg)
+
+    private fun mb(bytes: Long) = "%,d MB".format(bytes / 1_000_000)
+
+    /** The file's name and size as the picker reports them. */
+    private fun about(ctx: Context, uri: Uri): Pair<String, Long> = runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            val name = c.getString(0).orEmpty()
+            val size = if (c.isNull(1)) -1L else c.getLong(1)
+            name to size
+        }
+    }.getOrNull() ?: ("that file" to -1L)
+
+    /** What's wrong with a file of this size, or null if it's the right size for a model. */
+    private fun wrongSize(name: String, bytes: Long, meant: Choice?): String? {
+        if (CHOICES.any { it.bytes == bytes }) return null
+        return when {
+            meant != null && bytes < meant.bytes ->
+                "“$name” is only ${mb(bytes)} of the ${mb(meant.bytes)} it should be, so it hadn't finished downloading. " +
+                    "Wait until your browser says the download is complete, then choose it again."
+            else ->
+                "“$name” (${mb(bytes)}) isn't one of the models. In Downloads, choose ${CHOICES.joinToString(" or ") { it.file }}."
+        }
+    }
 
     fun delete(ctx: Context) {
         work.post {

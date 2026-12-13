@@ -362,6 +362,11 @@ function renderModel(): void {
       ),
     ),
     h("button.btn.primary", { onclick: () => vt.modelImport() }, "I've downloaded it: choose the file"),
+    h(
+      "p.muted",
+      null,
+      "Wait until your browser says the download is complete. Then tap the button and pick the file ending in .gguf from Downloads (open ☰ and tap Downloads if it shows Recent).",
+    ),
   );
   function choose(v: Settings["helper"]): void {
     settings.helper = v;

@@ -395,7 +395,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun modelImport() {
             main.post {
+                // open on Downloads: "Recent" doesn't list model files, so they look impossible to pick
+                val downloads = android.provider.DocumentsContract.buildDocumentUri("com.android.providers.downloads.documents", "downloads")
                 val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, downloads)
                 @Suppress("DEPRECATION")
                 runCatching { startActivityForResult(pick, PICK_MODEL) }
             }
