@@ -1,6 +1,7 @@
 //! VoiceType's text engine for Android. The app hands it what the recogniser heard
 //! plus the text box's contents, and gets back exactly what to change.
 
+pub mod assistant;
 pub mod commands;
 pub mod dictionary;
 pub mod editor;
@@ -20,6 +21,14 @@ fn failed(msg: &str) -> String {
     serde_json::json!({"action": "none", "sel_start": -1, "sel_end": -1,
                        "feedback": {"kind": "warn", "text": msg}})
     .to_string()
+}
+
+/// "VoiceType, call mom" and friends: see assistant.rs.
+pub fn assistant_json(input: &str) -> String {
+    match serde_json::from_str::<serde_json::Value>(input) {
+        Ok(v) => assistant::handle(&v).to_string(),
+        Err(_) => r#"{"error":"bad request"}"#.into(),
+    }
 }
 
 #[derive(Serialize)]
@@ -60,6 +69,21 @@ mod jni_glue {
         };
         let out = catch_unwind(AssertUnwindSafe(|| super::process_json(&input)))
             .unwrap_or_else(|_| super::failed("Something went wrong there. Try again."));
+        answer(&mut env, out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_io_github_srakim_voicetype_Core_assistant<'l>(
+        mut env: JNIEnv<'l>,
+        _class: JClass<'l>,
+        request: JString<'l>,
+    ) -> jstring {
+        let input: String = match env.get_string(&request) {
+            Ok(s) => s.into(),
+            Err(_) => return answer(&mut env, r#"{"error":"bad request"}"#.into()),
+        };
+        let out = catch_unwind(AssertUnwindSafe(|| super::assistant_json(&input)))
+            .unwrap_or_else(|_| r#"{"error":"crashed"}"#.into());
         answer(&mut env, out)
     }
 
@@ -272,7 +296,7 @@ mod tests {
         let out = p.say("pause listening");
         assert_eq!((out["action"].as_str(), out["control"].as_str()), (Some("control"), Some("pause")));
         let out = p.say("open youtube");
-        assert_eq!(out["control"], "open_url:https://www.youtube.com");
+        assert_eq!(out["control"], "launch:YouTube|com.google.android.youtube|https://www.youtube.com");
         let out = p.say("add McAllister to my dictionary");
         assert_eq!(out["control"], "dict_add:McAllister");
         p.dictionary = json!({"words": ["McAllister"], "swaps": [["my email", "sam@example.com"]]});

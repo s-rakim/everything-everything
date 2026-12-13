@@ -12,7 +12,16 @@ Windows may show **"Windows protected your PC"**. That's because the installer i
 
 On Android 13 and newer, turning on *Typing* may be blocked as a "restricted setting" because the app didn't come from the Play Store. Open **App info**, tap **⋮ → Allow restricted settings**, and switch it on again.
 
-## What's new in 0.4.2
+## What's new in 0.5.0
+
+- **Ask VoiceType (Android).** Start with "VoiceType" and it does things for you: "VoiceType, call Mom", "open WhatsApp and call Mom", "read the screen", "take a note buy milk", "go back", "what time is it". Without "VoiceType" in front your words are typed as before, so dictating "call mom later" into a chat stays text. Built for anyone who finds the screen hard to use: people with low vision, limited hand movement, or who'd simply rather talk.
+- **It talks back.** VoiceType reads out what it's doing and waits a few seconds before calling, so you can say "stop". Switch it off with *Speak replies* or "VoiceType, be quiet".
+- **Calls through the phone or any calling app.** The phone book by default; the app you name ("call Mom on Telegram"); or the app you're in, if it can call. "Press 1" works for menus during a call. Contacts saved with emoji are found ("Mom ❤️" is Mom), and an emoji-only contact is found by its nickname.
+- **Works inside your apps.** Like, repost, open comments, reply, follow, next video, send an image or a document, pick a photo, download, delete a message or a chat, search, pause, volume. Any button can be tapped by saying its name. When an app asks a question, like "Delete for everyone?", VoiceType reads the choices out and you answer by voice.
+- **Open Instagram, TikTok, X, YouTube, Facebook** and more by voice. If the app isn't installed you get its website.
+- **Notes,** taken and read back by voice, and listed on the home screen.
+
+## In 0.4.2
 
 - **Kiswahili na Sheng.** Pick Kiswahili (Kenya) or Kiswahili (Tanzania) on the phone, or Swahili on Windows. Commands work in Swahili and Sheng too: "tuma" or "sendi" to send, "futa hiyo" to take back what you said, "mstari mpya" for a new line, "alama ya kuuliza" for a question mark. No recogniser knows Sheng as a language of its own, but the Kenyan Swahili one copes with a lot of mixed Swahili, Sheng and English.
 - **A send command on Windows.** "Send it" or "tuma" presses Enter, which sends in WhatsApp, Teams, Slack and most chat apps.

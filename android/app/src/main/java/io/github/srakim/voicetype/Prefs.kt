@@ -28,6 +28,32 @@ class Prefs(context: Context) {
         get() = sp.getString("dictionary", null) ?: """{"words":[],"swaps":[]}"""
         set(v) = sp.edit().putString("dictionary", v).apply()
 
+    /** Read VoiceType's replies aloud. */
+    var speak: Boolean
+        get() = sp.getBoolean("speak", true)
+        set(v) = sp.edit().putBoolean("speak", v).apply()
+
+    /** Notes taken by voice, oldest first: [{"text", "at"}]. */
+    fun notes(): JSONArray = runCatching { JSONArray(sp.getString("notes", "[]")) }.getOrElse { JSONArray() }
+
+    fun addNote(text: String) {
+        val n = notes().put(JSONObject().put("text", text.take(2000)).put("at", System.currentTimeMillis()))
+        sp.edit().putString("notes", n.toString()).apply()
+    }
+
+    /** Removes one note (the newest if no index is given) and returns its text. */
+    fun deleteNote(index: Int = -1): String? {
+        val n = notes()
+        val i = if (index < 0) n.length() - 1 else index
+        if (i !in 0 until n.length()) return null
+        val text = n.getJSONObject(i).optString("text")
+        n.remove(i)
+        sp.edit().putString("notes", n.toString()).apply()
+        return text
+    }
+
+    fun deleteLastNote(): String? = deleteNote()
+
     var bubbleY: Int
         get() = sp.getInt("bubble_y", -1)
         set(v) = sp.edit().putInt("bubble_y", v).apply()
@@ -41,6 +67,7 @@ class Prefs(context: Context) {
         .put("spoken_punctuation", spokenPunctuation)
         .put("commands", commands)
         .put("haptics", haptics)
+        .put("speak", speak)
         .toString()
 
     fun saveSettings(json: String) {
@@ -49,6 +76,7 @@ class Prefs(context: Context) {
         spokenPunctuation = o.optBoolean("spoken_punctuation", spokenPunctuation)
         commands = o.optBoolean("commands", commands)
         haptics = o.optBoolean("haptics", haptics)
+        speak = o.optBoolean("speak", speak)
     }
 
     /** Checks the shape before storing, so a bad save can't break dictation. */

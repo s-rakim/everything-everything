@@ -14,6 +14,7 @@ export type VtEvent =
   | { type: "status" }
   | { type: "show"; section: string }
   | { type: "dictionary-changed" }
+  | { type: "notes-changed" }
   | Languages;
 
 /** What the phone can recognise offline. Android only says from version 13. */
@@ -26,6 +27,8 @@ export interface Status {
   overlay: boolean;
   typing: boolean;
   bubble: boolean;
+  contacts?: boolean; // can find people for "VoiceType, call Mom"
+  calls?: boolean; // can ring straight away instead of opening the dialer
   onDevice: boolean | null; // null: can't tell on this Android version
   speech: boolean;
   sdk: number;
@@ -38,6 +41,12 @@ export interface Settings {
   spoken_punctuation: boolean;
   commands: boolean;
   haptics: boolean;
+  speak: boolean; // read replies aloud
+}
+
+export interface Note {
+  text: string;
+  at: number;
 }
 
 export interface Dictionary {
@@ -69,6 +78,8 @@ interface Native {
   dictionary(): string;
   saveDictionary(json: string): void;
   commands(): string;
+  notes(): string;
+  deleteNote(index: number): void;
   languages(): void; // answers with a "languages" event
   download(language: string): void;
 }
@@ -151,6 +162,8 @@ function standIn(): Native {
         overlay: q.get("overlay") !== "0",
         typing: q.get("typing") !== "0",
         bubble: q.get("bubble") === "1",
+        contacts: q.get("contacts") === "1",
+        calls: q.get("contacts") === "1",
         onDevice: true,
         speech: true,
         sdk: 35,
@@ -164,12 +177,23 @@ function standIn(): Native {
       console.log("bubble", show);
     },
     settings: () =>
-      store("settings") ?? JSON.stringify({ language: "", spoken_punctuation: true, commands: true, haptics: true }),
+      store("settings") ?? JSON.stringify({ language: "", spoken_punctuation: true, commands: true, haptics: true, speak: true }),
     saveSettings: (json) => void store("settings", json),
     dictionary: () =>
       store("dictionary") ??
       JSON.stringify({ words: ["McAllister", "Nguyen", "VoiceType"], swaps: [["my email", "sam@example.com"]] }),
     saveDictionary: (json) => void store("dictionary", json),
+    notes: () =>
+      store("notes") ??
+      JSON.stringify([
+        { text: "Buy milk and bread", at: Date.now() - 86400000 },
+        { text: "Doctor on Thursday at ten", at: Date.now() - 3600000 },
+      ]),
+    deleteNote(i) {
+      const n = JSON.parse(this.notes());
+      n.splice(i, 1);
+      store("notes", JSON.stringify(n));
+    },
     languages() {
       const langs = JSON.parse(store("langs") ?? '{"installed":["en-US"],"pending":[],"available":["en-GB","fr-FR","de-DE","es-ES","hi-IN","ja-JP"]}');
       setTimeout(() => emit({ type: "languages", ok: true, ...langs }), 200);

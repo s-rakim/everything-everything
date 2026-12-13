@@ -46,6 +46,7 @@ object Dictation : Listener.Events {
         private set
 
     private var mode: String? = null
+    private var held = false
     private val sessions = HashMap<String, String>()
 
     /** The bubble's page listens here; the notification follows the state. */
@@ -109,7 +110,15 @@ object Dictation : Listener.Events {
         val ctx = app ?: return
         val l = listener ?: Listener(ctx, this).also { listener = it }
         set(State.LISTENING)
-        l.start(prefs?.language.orEmpty())
+        if (!held) l.start(prefs?.language.orEmpty())
+    }
+
+    /** Mutes the microphone while VoiceType talks, so it doesn't hear itself. */
+    fun hold(on: Boolean) {
+        if (on == held) return
+        held = on
+        if (state != State.LISTENING) return
+        if (on) listener?.stop() else listener?.start(prefs?.language.orEmpty())
     }
 
     private fun pause() {
@@ -127,6 +136,7 @@ object Dictation : Listener.Events {
     }
 
     private fun stop() {
+        Assistant.reset()
         listener?.stop()
         set(State.IDLE)
     }
@@ -147,6 +157,9 @@ object Dictation : Listener.Events {
     private fun emit(o: JSONObject) {
         onEvent?.invoke(o)
     }
+
+    /** A line on the bubble, from the assistant. */
+    fun show(kind: String, text: String) = say(kind, text)
 
     private fun say(kind: String, text: String) {
         if (text.isBlank()) return
@@ -199,6 +212,8 @@ object Dictation : Listener.Events {
 
     private fun type(phrase: String) {
         val p = prefs ?: return
+        // "VoiceType, call Mom" and answers to its questions; everything else is dictation
+        app?.let { if (Assistant.handle(it, phrase)) return }
         val node = TypingService.instance?.focusedInput()
         val settings = JSONObject().put("spoken_punctuation", p.spokenPunctuation).put("commands", p.commands)
         val req = JSONObject()
@@ -367,10 +382,17 @@ object Dictation : Listener.Events {
                 val pm = ctx.packageManager
                 val launch = parts.drop(1).firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
                 if (launch == null) {
-                    say("warn", "Couldn't find $name on this phone.")
-                    return
+                    // not installed: its website, when it has one
+                    val url = parts.firstOrNull { it.startsWith("https://") }
+                    val opened = url != null && runCatching {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.isSuccess
+                    if (!opened) {
+                        say("warn", "Couldn't find $name on this phone.")
+                        return
+                    }
                 }
-                ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                else ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             c.startsWith("dict_add:") -> {
                 val word = c.removePrefix("dict_add:")

@@ -49,6 +49,10 @@ class MainActivity : Activity() {
             current?.event(JSONObject().put("type", "status"))
         }
 
+        fun notesChanged() {
+            current?.event(JSONObject().put("type", "notes-changed"))
+        }
+
         fun dictionaryChanged() {
             current?.event(JSONObject().put("type", "dictionary-changed"))
         }
@@ -140,6 +144,15 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 2) {
+            val contacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+            if (!contacts && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)) {
+                Toast.makeText(this, "Turn on Contacts and Phone under Permissions", Toast.LENGTH_LONG).show()
+                openAppInfo()
+            }
+            event(JSONObject().put("type", "status"))
+            return
+        }
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!mic && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             // Android won't ask again: the switch is in the app's settings now
@@ -160,6 +173,8 @@ class MainActivity : Activity() {
         .put("overlay", Settings.canDrawOverlays(this))
         .put("typing", TypingService.isEnabled(this))
         .put("bubble", BubbleService.running)
+        .put("contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
+        .put("calls", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED)
         .put(
             "onDevice",
             if (Build.VERSION.SDK_INT >= 31) SpeechRecognizer.isOnDeviceRecognitionAvailable(this) else JSONObject.NULL,
@@ -195,6 +210,7 @@ class MainActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= 31) tryOpen(details, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 else tryOpen(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
+            "contacts" -> requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE), 2)
             "appinfo" -> openAppInfo()
             "speechpack" -> speechPack()
         }
@@ -319,6 +335,14 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun saveDictionary(json: String) {
             prefs.saveDictionary(json)
+        }
+
+        @JavascriptInterface
+        fun notes(): String = prefs.notes().toString()
+
+        @JavascriptInterface
+        fun deleteNote(index: Int) {
+            prefs.deleteNote(index)
         }
 
         @JavascriptInterface

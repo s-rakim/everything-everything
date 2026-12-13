@@ -424,3 +424,36 @@ footer {
   font-size: 12.5px;
   padding: 6px 0 10px;
 }
+
+/* --- optional setup step: a dashed mark instead of a number badge that looks overdue --- */
+.step.optional .mark {
+  border-style: dashed;
+  background: transparent;
+}
+
+/* --- notes --- */
+.notes {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.note {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 8px;
+  padding: 10px 4px 10px 12px;
+  border-radius: 12px;
+  background: var(--blue-50);
+}
+.note p {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.note small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12px;
+}

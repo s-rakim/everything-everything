@@ -16,6 +16,7 @@ script turns those dialogs off and, if one got in first, closes the stuck app.
 
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -137,6 +138,33 @@ def say_and_expect(phrase, expected, what, tries=1):
     check(what, box_text() == expected, f"said {phrase!r}, the box holds {box_text()!r}")
 
 
+def add_contact(name, number, nickname=None):
+    """Saves a contact on the emulator, the way the Contacts app would."""
+    sh("content insert --uri content://com.android.contacts/raw_contacts "
+       "--bind account_type:n: --bind account_name:n:")
+    ids = [int(x) for x in re.findall(r"_id=(\d+)", sh(
+        "content query --uri content://com.android.contacts/raw_contacts --projection _id"))]
+    raw = max(ids)
+
+    def row(mime, *binds):
+        extra = " ".join(f"--bind {shlex.quote(b)}" for b in binds)
+        sh(f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{raw} "
+           f"--bind mimetype:s:vnd.android.cursor.item/{mime} {extra}")
+
+    row("name", f"data1:s:{name}")
+    row("phone_v2", f"data1:s:{number}", "data2:i:2")
+    if nickname:
+        row("nickname", f"data1:s:{nickname}")
+
+
+def count(text):
+    return sum(1 for line in log("VoiceType") if line.strip() == text)
+
+
+def prefs_file():
+    return sh(f"cat /data/data/{PKG}/shared_prefs/voicetype.xml", check=False)
+
+
 def bubble(action):
     sh(f"am start-foreground-service -n {PKG}/.BubbleService --es do {action}")
 
@@ -220,6 +248,54 @@ def main():
         check("\"Send it\" presses Send", box_text() == "", f"box holds {box_text()!r} afterwards")
         time.sleep(1)
         shot("4-sent")
+
+        print("Asking VoiceType", flush=True)
+        # dictation that sounds like an instruction stays dictation without "VoiceType" in front
+        say_and_expect("call mom later", "Call mom later", "\"call mom later\" is typed, not obeyed")
+        say_and_expect("scratch that", "", "and scratched again")
+
+        say("voicetype take a note buy milk and eggs")
+        wait(lambda: "buy milk and eggs" in prefs_file(), 20, "the note to be saved")
+        check("\"VoiceType, take a note…\" saves a note, \"and\" included", True)
+        check("Notes stay out of the chat box", box_text() == "", f"box holds {box_text()!r}")
+
+        # any button by its name: the chat app's Send
+        say_and_expect("tapped by name", "Tapped by name", "Typed a message to send")
+        say("voicetype send")
+        wait(lambda: ("sent", "Tapped by name") in pad_log(), 20, "Send to be tapped by name")
+        check("\"VoiceType, send\" taps the Send button by its name", True)
+
+        # contacts saved with emoji: the heart is ignored, and an emoji-only name is found by nickname
+        add_contact("Mom \u2764\ufe0f", "0712345678")
+        add_contact("\U0001f495\U0001f495", "0722000111", nickname="Babe")
+        add_contact("John Kamau", "0733000222")
+
+        placed = count("phone call placed")
+        say("voicetype call mom")
+        wait(lambda: count("phone call placed") > placed, 40, "the call to Mom")
+        check("\"VoiceType, call Mom\" finds \"Mom \u2764\ufe0f\" and calls", True)
+        time.sleep(3)
+        shot("7-calling")
+        sh("input keyevent KEYCODE_ENDCALL", check=False)
+        time.sleep(3)
+
+        placed = count("phone call placed")
+        asked = count("assistant: call")
+        say("voicetype call babe")
+        wait(lambda: count("assistant: call") > asked, 20, "VoiceType to take the call request")
+        say("stop")
+        time.sleep(10)
+        check("\"Stop\" during the countdown cancels the call", count("phone call placed") == placed)
+
+        say("voicetype ring babe")
+        wait(lambda: count("phone call placed") > placed, 40, "the call to Babe")
+        check("An emoji-only contact is found by its nickname", True)
+        sh("input keyevent KEYCODE_ENDCALL", check=False)
+        time.sleep(3)
+
+        sh(f"am start -n {PKG}/.MainActivity --es section assistant")
+        time.sleep(4)
+        shot("8-notes")
 
         print("The control panel", flush=True)
         bubble("panel")

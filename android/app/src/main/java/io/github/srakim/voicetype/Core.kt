@@ -13,6 +13,10 @@ object Core {
     @JvmStatic
     external fun process(request: String): String
 
+    /** "VoiceType, call Mom": {"op": "parse" | "answer" | "match", ...}. See core/src/assistant.rs. */
+    @JvmStatic
+    external fun assistant(request: String): String
+
     /** The voice command list for the app's help section. */
     @JvmStatic
     external fun commands(): String

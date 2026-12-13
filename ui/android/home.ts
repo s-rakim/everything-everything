@@ -1,6 +1,6 @@
 import { $, esc, h } from "../shared/dom";
 import { icons } from "../shared/icons";
-import { onEvent, parse, vt, type Dictionary, type Languages, type Settings, type Status } from "./bridge";
+import { onEvent, parse, vt, type Dictionary, type Languages, type Note, type Settings, type Status } from "./bridge";
 import { blobSvg } from "./shape";
 
 const LANGUAGES: [string, string][] = [
@@ -39,6 +39,7 @@ interface Step {
   title: string;
   why: string;
   done: (s: Status) => boolean;
+  optional?: boolean;
   bad?: (s: Status) => string | null;
   button: string;
   ask: string;
@@ -81,6 +82,15 @@ const STEPS: Step[] = [
     button: "Get it",
     ask: "speechpack",
   },
+  {
+    id: "contacts",
+    title: "Calls and contacts",
+    why: "Optional. Lets you say “VoiceType, call Mom”: VoiceType looks Mom up and rings. Nothing leaves your phone.",
+    done: (s) => !!s.contacts,
+    optional: true,
+    button: "Allow",
+    ask: "contacts",
+  },
 ];
 
 function speechWhy(s: Status): string {
@@ -106,7 +116,9 @@ function renderSteps(): void {
           "div",
           null,
           h("b", null, step.title),
-          h("small", null, why),
+          h("small", null, step.id === "contacts" && done && !status.calls
+            ? "Ready. Calls open the dialer for you to tap Call; allow Phone in App info to ring straight away."
+            : why),
           step.id === "typing" && !done && status.sdk >= 33
             ? h(
                 "small.tip",
@@ -120,6 +132,7 @@ function renderSteps(): void {
         h("button.btn", { onclick: () => vt.ask(step.ask) }, step.button),
       );
       li.classList.toggle("done", done);
+      li.classList.toggle("optional", !!step.optional && !done);
       li.classList.toggle("bad", !!bad);
       return li;
     }),
@@ -169,6 +182,7 @@ const settings = parse<Settings>(vt.settings(), {
   spoken_punctuation: true,
   commands: true,
   haptics: true,
+  speak: true,
 });
 const lang = $<HTMLSelectElement>("#lang");
 const known = LANGUAGES.some(([code]) => code === settings.language);
@@ -179,6 +193,7 @@ const toggles: [string, keyof Settings][] = [
   ["#punct", "spoken_punctuation"],
   ["#cmds-on", "commands"],
   ["#haptics", "haptics"],
+  ["#speak", "speak"],
 ];
 for (const [sel, key] of toggles) $<HTMLInputElement>(sel).checked = settings[key] as boolean;
 
@@ -192,6 +207,52 @@ lang.addEventListener("change", () => {
   renderLanguages();
 });
 for (const [sel] of toggles) $(sel).addEventListener("change", saveSettings);
+
+/** "VoiceType, be quiet" changes a setting from outside this page. */
+function reloadSettings(): void {
+  const s = parse<Partial<Settings>>(vt.settings(), {});
+  if (typeof s.speak === "boolean") {
+    settings.speak = s.speak;
+    $<HTMLInputElement>("#speak").checked = s.speak;
+  }
+}
+
+// ---- notes -----------------------------------------------------------------------------------------
+function renderNotes(): void {
+  const notes = parse<Note[]>(vt.notes(), []);
+  const when = (at: number): string => {
+    try {
+      return new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    } catch {
+      return "";
+    }
+  };
+  $("#notes").replaceChildren(
+    ...(notes.length
+      ? notes
+          .map((n, i) =>
+            h(
+              "div.note",
+              null,
+              h("div", null, h("p", null, n.text), h("small", null, when(n.at))),
+              h(
+                "button.x",
+                {
+                  title: "Delete this note",
+                  "aria-label": "Delete this note",
+                  html: icons.close,
+                  onclick: () => {
+                    vt.deleteNote(i);
+                    renderNotes();
+                  },
+                },
+              ),
+            ),
+          )
+          .reverse()
+      : [h("p.empty", null, "No notes yet.")]),
+  );
+}
 
 // ---- dictionary ----------------------------------------------------------------------------------
 let dict: Dictionary = { words: [], swaps: [] };
@@ -432,7 +493,10 @@ function goTo(section: string): void {
 }
 
 onEvent((e) => {
-  if (e.type === "status") refresh();
+  if (e.type === "status") {
+    refresh();
+    reloadSettings();
+  } else if (e.type === "notes-changed") renderNotes();
   else if (e.type === "dictionary-changed") loadDict();
   else if (e.type === "show") goTo(e.section);
   else if (e.type === "languages") {
@@ -443,6 +507,7 @@ onEvent((e) => {
 });
 
 refresh();
+renderNotes();
 loadDict();
 renderCommands();
 vt.languages();

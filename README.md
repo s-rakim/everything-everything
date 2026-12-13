@@ -69,6 +69,17 @@ While it listens, the bubble pulses with your voice and shows the words it's hea
 
 Where the phone can recognise speech on the device itself (most phones on Android 12 or newer), VoiceType uses that, so nothing you say leaves the phone. If that recogniser doesn't have your language, VoiceType tries a close one you've downloaded (English US for English Nigeria, say), and failing that hands over to the phone's regular recogniser, asked to work offline. The same goes for phones with no on-device recogniser. Either way, download the offline pack for your language (VoiceType › Downloaded languages) so it doesn't fall back to an online service.
 
+### Ask VoiceType (Android)
+
+Start a sentence with **"VoiceType"** and it does something instead of typing. Leave it off and your words are typed as usual, so "call mom later" in a chat stays text. It reads out what it's doing (switch *Speak replies* off on the home screen, or say "VoiceType, be quiet"), and it waits a few seconds before a call so you can say **"stop"**. When it asks you something ("Which one?", "Delete for me or delete for everyone?"), just answer; no "VoiceType" needed.
+
+- **Calls:** "VoiceType, call Mom", "call Mom on WhatsApp" (or Telegram, Signal, Viber, Instagram…), "open Telegram and call Mom", "video call Mom", "call 0712 345 678", "press 1" for menus during a call. Contacts saved with emoji are found too ("Mom ❤️" is Mom); give an emoji-only contact a nickname in Contacts and it's found by that. Calls go through the phone book unless you name an app ("call Mom on Telegram", or any app that makes calls) or you're already in one that can call, like a WhatsApp or Instagram chat, in which case it uses that app. "VoiceType, call" on its own presses the call button in the chat you're looking at.
+- **Inside apps:** "like", "repost", "open comments", "reply", "follow", "save", "next video", "swipe up", "open chats", "open the chat with John", "send an image", "send a document", "pick the second photo", "download this", "open the document", "delete the last message", "delete the chat with John", "long press …", "search for cats on YouTube", "pause", "volume up". Anything else is taken as the name of a button on the screen: "VoiceType, Not now" taps *Not now*.
+- **Getting around:** "open Instagram" (or TikTok, X, YouTube, Facebook, Snapchat…; the website if the app isn't installed), "go back", "go home", "recent apps", "notifications", "scroll down", "read the screen".
+- **Notes and the rest:** "take a note buy milk", "read my notes", "delete the last note", "what time is it", "what's the date", "battery". Notes are kept on the home screen too.
+
+Calling someone by name needs *Calls and contacts* in the setup list. Nothing is sent anywhere: the app still has no internet permission, and its log never holds what you said or who you called.
+
 ### Things you can say
 
 Say a command on its own, with a short pause before and after. Punctuation and symbols also work in the middle of a sentence. The full list is in the app too: say "press help", or open it from the tray or Settings.

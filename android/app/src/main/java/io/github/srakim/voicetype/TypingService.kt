@@ -10,8 +10,9 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
- * The part of Android that lets VoiceType type into other apps. It doesn't watch
- * anything: it's only asked, when a phrase arrives, which text box has the cursor.
+ * The part of Android that lets VoiceType type into other apps and act in them. Apart from
+ * noting which app is on screen (so "call Mom" can use the app you're in), it doesn't watch
+ * anything: it's asked, when a phrase arrives, which text box has the cursor or what's showing.
  */
 class TypingService : AccessibilityService() {
 
@@ -19,6 +20,24 @@ class TypingService : AccessibilityService() {
         @Volatile
         var instance: TypingService? = null
             private set
+
+        /** The app last on screen, and when each app was last used: for "call Mom" in the app you're in. */
+        @Volatile
+        var foreground: String? = null
+            private set
+        val lastUsed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        private var keyboards: Set<String>? = null
+
+        /** VoiceType itself, the status bar and keyboards aren't "the app you're using". */
+        fun ignored(context: Context, pkg: String): Boolean {
+            if (pkg == context.packageName || pkg == "com.android.systemui" || pkg == "android") return true
+            val ime = keyboards ?: runCatching {
+                context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.enabledInputMethodList?.map { it.packageName }?.toSet()
+            }.getOrNull().orEmpty().also { keyboards = it }
+            return pkg in ime
+        }
 
         fun isEnabled(context: Context): Boolean {
             val am = context.getSystemService(AccessibilityManager::class.java) ?: return false
@@ -34,7 +53,13 @@ class TypingService : AccessibilityService() {
         Log.i(LOG_TAG, "typing service connected")
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (ignored(this, pkg)) return
+        foreground = pkg
+        lastUsed[pkg] = System.currentTimeMillis()
+    }
 
     override fun onInterrupt() {}
 

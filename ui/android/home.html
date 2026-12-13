@@ -42,9 +42,24 @@
           <input type="checkbox" class="switch" id="cmds-on" />
         </label>
         <label class="row">
+          <span class="label"><b>Speak replies</b><small>VoiceType reads out what it's doing, like “Calling Mom”</small></span>
+          <input type="checkbox" class="switch" id="speak" />
+        </label>
+        <label class="row">
           <span class="label"><b>Vibrate</b><small>A small buzz when you start, pause or stop</small></span>
           <input type="checkbox" class="switch" id="haptics" />
         </label>
+      </section>
+
+      <section class="card" id="assistant">
+        <h2>Ask VoiceType</h2>
+        <p class="muted">
+          Start with “VoiceType” and it does things for you instead of typing: “VoiceType, call Mom”, “VoiceType, open WhatsApp
+          and call Mom”, “VoiceType, read the screen”. Anything without “VoiceType” in front is typed as usual.
+        </p>
+        <h3>Notes</h3>
+        <p class="muted">Say “VoiceType, take a note” and then the note. “VoiceType, read my notes” reads them back.</p>
+        <div id="notes" class="notes"></div>
       </section>
 
       <section class="card" id="dictionary">
