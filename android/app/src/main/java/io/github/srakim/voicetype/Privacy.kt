@@ -112,7 +112,10 @@ object Privacy {
                 val pkg = ri.activityInfo.packageName
                 if (!seen.add(pkg)) return@forEach
                 val why = builtIn(ctx, pkg) ?: return@forEach
-                out.put(JSONObject().put("pkg", pkg).put("name", ri.loadLabel(pm).toString()).put("why", why))
+                // the SIM menu is named after the network ("Safaricom"), which reads oddly here
+                val label = ri.loadLabel(pm).toString()
+                val name = if (pkg.split('.').contains("stk")) "SIM menu ($label)" else label
+                out.put(JSONObject().put("pkg", pkg).put("name", name).put("why", why))
             }
         return out
     }
